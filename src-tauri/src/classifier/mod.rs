@@ -255,10 +255,16 @@ pub fn classify_path(rules: &[Rule], guard: &Guard, home: &Path, path: &Path) ->
     if guard.check_static(path).is_err() {
         return Some(Level::Keep);
     }
+    matching_rule(rules, home, path).map(|r| r.level)
+}
+
+/// The first rule whose name/place pattern matches `path` (project caches only when the
+/// project is inactive). Does not check protection; callers do that with the guard.
+pub fn matching_rule<'a>(rules: &'a [Rule], home: &Path, path: &Path) -> Option<&'a Rule> {
     let name = path.file_name()?.to_str()?;
     let parent = path.parent()?;
     let path_str = path.to_string_lossy();
-    rules.iter().find_map(|rule| {
+    rules.iter().find(|rule| {
         let m = &rule.matcher;
         let by_name = m.folder_names.iter().any(|n| n == name)
             && (!m.inside_project || is_gradle_project(parent));
@@ -267,7 +273,7 @@ pub fn classify_path(rules: &[Rule], guard: &Guard, home: &Path, path: &Path) ->
             && extension_matches(&path_str, &m.extensions)
             && m.older_than_days.is_none();
         if !(by_name || by_path || by_parent) {
-            return None;
+            return false;
         }
         // Project caches are only suggested when the project is inactive.
         if let Some(days) = m.project_inactive_days {
@@ -275,12 +281,14 @@ pub fn classify_path(rules: &[Rule], guard: &Guard, home: &Path, path: &Path) ->
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
                 .unwrap_or(0);
-            let activity = project_last_activity(parent)?;
+            let Some(activity) = project_last_activity(parent) else {
+                return false;
+            };
             if now - activity < i64::from(days) * DAY {
-                return None;
+                return false;
             }
         }
-        Some(rule.level)
+        true
     })
 }
 

@@ -1,12 +1,13 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeletePlan, DeleteResult } from "../lib/ipc";
+import type { DeletePlan, DeleteResult, ItemExplanation } from "../lib/ipc";
 import { ConfirmDeleteFlow } from "./ConfirmDeleteFlow";
 
 const ipcMock = vi.hoisted(() => ({
   prepareDelete: vi.fn<(paths: string[], permanent: boolean) => Promise<DeletePlan>>(),
   executeDelete: vi.fn<(planId: number, confirmation: string | null) => Promise<DeleteResult>>(),
+  explainItem: vi.fn<(path: string, size: number | null) => Promise<ItemExplanation>>(),
 }));
 
 vi.mock("../lib/ipc", async (importOriginal) => {
@@ -247,5 +248,64 @@ describe("ConfirmDeleteFlow", () => {
     });
     renderFlow([]);
     expect(await screen.findByRole("alert")).toHaveTextContent("Delete failed: nothing selected");
+  });
+
+  it("explains an item with DiskPilot's rule even when Ask AI is off", async () => {
+    ipcMock.explainItem.mockResolvedValue({
+      protected: null,
+      rule: {
+        title: "Build caches",
+        level: "safe",
+        reason: "Rebuilt automatically.",
+        restore: "Build again.",
+      },
+      ai: null,
+      aiNote: "Turn on Ask AI in Settings for a detailed explanation from your local model.",
+    });
+    renderFlow();
+    const dialog = await screen.findByRole("dialog", { name: "Review before deleting" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Explain .next" }));
+    expect(ipcMock.explainItem).toHaveBeenCalledWith("/Users/me/Code/app/.next", 3_000_000_000);
+    const panel = await within(dialog).findByLabelText("Explanation");
+    expect(panel).toHaveTextContent("Build caches.");
+    expect(panel).toHaveTextContent("Rebuilt automatically.");
+    expect(panel).toHaveTextContent("Turn on Ask AI");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Hide explanation for .next" }),
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Explain .next" }));
+    expect(ipcMock.explainItem).toHaveBeenCalledTimes(1);
+    expect(ipcMock.executeDelete).not.toHaveBeenCalled();
+  });
+
+  it("shows the AI's risks and what could break", async () => {
+    ipcMock.explainItem.mockResolvedValue({
+      protected: null,
+      rule: null,
+      ai: {
+        level: "review",
+        what: "Xcode archives.",
+        risk: "Old builds are gone.",
+        breaks: "You cannot re-upload those versions.",
+        unaffected: "Your projects and Xcode.",
+        restore: "Archive the project again.",
+        model: "qwen3.5:latest",
+      },
+      aiNote: null,
+    });
+    renderFlow();
+    const dialog = await screen.findByRole("dialog", { name: "Review before deleting" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Explain .next" }));
+    const panel = await within(dialog).findByLabelText("Explanation");
+    for (const text of [
+      "What it is",
+      "If you delete it",
+      "Could stop working",
+      "Not affected",
+      "To get it back",
+      "You cannot re-upload those versions.",
+    ]) {
+      expect(panel).toHaveTextContent(text);
+    }
   });
 });

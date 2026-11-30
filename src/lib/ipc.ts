@@ -360,8 +360,19 @@ export interface TrendPoint {
 
 export interface Explanation {
   level: Level | null;
-  text: string;
+  what: string;
+  risk: string;
+  breaks: string;
+  unaffected: string;
+  restore: string;
   model: string;
+}
+
+export interface ItemExplanation {
+  protected: string | null;
+  rule: { title: string; level: Level; reason: string; restore: string } | null;
+  ai: Explanation | null;
+  aiNote: string | null;
 }
 
 export type ScanFinished =
@@ -456,8 +467,8 @@ export const ipc = {
     call<SearchHit[] | null>("search_files", { request: { ...request, limit: 0 } }),
   getOrganizePlan: () => call<OrganizePlan>("get_organize_plan"),
   getTrend: () => call<TrendPoint[]>("get_trend"),
-  explainFolder: (path: string, size: number | null) =>
-    call<Explanation>("explain_folder", { path, size }),
+  explainItem: (path: string, size: number | null) =>
+    call<ItemExplanation>("explain_item", { path, size }),
   getOllamaModels: () => call<DevCleanup["ollama"]>("get_ollama_models"),
   applyMoves: (moves: { from: string; to: string }[]) =>
     call<MoveResult[]>("apply_moves", { moves }),

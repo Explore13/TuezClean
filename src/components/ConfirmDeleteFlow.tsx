@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { formatBytes, formatCount } from "../lib/format";
 import { ipc, toIpcError, type DeletePlan, type DeleteResult } from "../lib/ipc";
 import { Button } from "./Button";
+import { ExplanationPanel, type ExplainState } from "./ExplanationPanel";
 import { Modal } from "./Modal";
 
 const CONFIRM_WORD = "DELETE";
@@ -156,20 +157,19 @@ export function ConfirmDeleteFlow({ paths, onClose }: Props) {
           aria-label="Items to delete"
         >
           {allowed.map((item) => (
-            <li
-              key={item.path}
-              className="flex items-center gap-3 border-b border-border px-3 py-1.5 last:border-b-0"
-            >
-              <div className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{item.name}</span>
-                <span
-                  className="selectable block truncate text-[11px] text-muted"
-                  title={item.path}
-                >
-                  {item.path}
-                </span>
-              </div>
-              <span className="shrink-0 tabular-nums">{formatBytes(item.size)}</span>
+            <li key={item.path} className="border-b border-border px-3 py-1.5 last:border-b-0">
+              <Explainable path={item.path} name={item.name} size={item.size}>
+                <div className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{item.name}</span>
+                  <span
+                    className="selectable block truncate text-[11px] text-muted"
+                    title={item.path}
+                  >
+                    {item.path}
+                  </span>
+                </div>
+                <span className="shrink-0 tabular-nums">{formatBytes(item.size)}</span>
+              </Explainable>
             </li>
           ))}
         </ul>
@@ -276,15 +276,73 @@ function DryRunNote() {
   );
 }
 
+/**
+ * A row with an "Explain" toggle: what the item is, what deleting it risks, what could break.
+ * Fetched once on first open.
+ */
+function Explainable({
+  path,
+  name,
+  size,
+  children,
+}: {
+  path: string;
+  name: string;
+  size: number | null;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState<ExplainState | null>(null);
+  return (
+    <>
+      <div className="flex items-center gap-3">
+        {children}
+        <button
+          type="button"
+          className="shrink-0 rounded px-2 py-0.5 text-[12px] text-muted hover:bg-border hover:text-text"
+          aria-expanded={open}
+          aria-label={`${open ? "Hide explanation for" : "Explain"} ${name}`}
+          onClick={() => {
+            const next = !open;
+            setOpen(next);
+            if (next && state === null) {
+              setState({ status: "loading" });
+              ipc
+                .explainItem(path, size)
+                .then((data) => {
+                  setState({ status: "done", data });
+                })
+                .catch((err: unknown) => {
+                  setState({ status: "error", message: toIpcError(err).message });
+                });
+            }
+          }}
+        >
+          {open ? "Hide" : "Explain"}
+        </button>
+      </div>
+      {open && state && (
+        <div className="mt-1.5 mb-1">
+          <ExplanationPanel state={state} />
+        </div>
+      )}
+    </>
+  );
+}
+
 function BlockedList({ items }: { items: DeletePlan["items"] }) {
   return (
     <ul className="space-y-2" aria-label="Protected items">
       {items.map((item) => (
         <li key={item.path} className="rounded-md border border-keep/40 px-3 py-2">
-          <span className="selectable block truncate font-medium" title={item.path}>
-            {item.path}
-          </span>
-          <span className="block text-[12px]">{item.blocked?.reason}</span>
+          <Explainable path={item.path} name={item.name} size={null}>
+            <div className="min-w-0 flex-1">
+              <span className="selectable block truncate font-medium" title={item.path}>
+                {item.path}
+              </span>
+              <span className="block text-[12px]">{item.blocked?.reason}</span>
+            </div>
+          </Explainable>
         </li>
       ))}
     </ul>

@@ -3,8 +3,8 @@ import { useScan, type ScanController } from "../app/useScan";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { Button } from "../components/Button";
 import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
+import { ExplanationPanel, type ExplainState } from "../components/ExplanationPanel";
 import { Modal } from "../components/Modal";
-import { SafetyDot } from "../components/SafetyDot";
 import { TrendChart } from "../components/TrendChart";
 import { EntryList } from "../components/EntryList";
 import { Treemap, type TreemapNode } from "../components/Treemap";
@@ -15,7 +15,6 @@ import {
   toIpcError,
   type Crumb,
   type EntryView,
-  type Explanation,
   type Settings,
   type TrendPoint,
   type ScanSummary,
@@ -50,11 +49,9 @@ export function OverviewView({ settings }: { settings?: Settings }) {
   const [trend, setTrend] = useState<TrendPoint[]>([]);
   /** null = closed, undefined = loading. */
   const [unreadable, setUnreadable] = useState<string[] | null | undefined>(null);
-  const [explaining, setExplaining] = useState<{
-    entry: EntryView;
-    result: Explanation | null;
-    error: string | null;
-  } | null>(null);
+  const [explaining, setExplaining] = useState<{ entry: EntryView; state: ExplainState } | null>(
+    null,
+  );
   /** Paths removed since the last scan; hidden locally until the next scan. */
   const [removed, setRemoved] = useState<Set<string>>(new Set());
 
@@ -151,15 +148,19 @@ export function OverviewView({ settings }: { settings?: Settings }) {
     setDeleting([entry.path]);
   }, []);
   const explain = useCallback((entry: EntryView) => {
-    setExplaining({ entry, result: null, error: null });
+    setExplaining({ entry, state: { status: "loading" } });
     ipc
-      .explainFolder(entry.path, entry.size)
-      .then((result) => {
-        setExplaining((cur) => (cur?.entry.id === entry.id ? { ...cur, result } : cur));
+      .explainItem(entry.path, entry.size)
+      .then((data) => {
+        setExplaining((cur) =>
+          cur?.entry.id === entry.id ? { entry, state: { status: "done", data } } : cur,
+        );
       })
       .catch((err: unknown) => {
         setExplaining((cur) =>
-          cur?.entry.id === entry.id ? { ...cur, error: toIpcError(err).message } : cur,
+          cur?.entry.id === entry.id
+            ? { entry, state: { status: "error", message: toIpcError(err).message } }
+            : cur,
         );
       });
   }, []);
@@ -353,26 +354,7 @@ export function OverviewView({ settings }: { settings?: Settings }) {
           >
             {explaining.entry.path}
           </p>
-          {explaining.error !== null ? (
-            <p role="alert" className="text-keep">
-              {explaining.error}
-            </p>
-          ) : explaining.result === null ? (
-            <p role="status" className="text-muted">
-              Asking your local AI model…
-            </p>
-          ) : (
-            <>
-              <p className="flex items-start gap-2">
-                {explaining.result.level !== null && <SafetyDot level={explaining.result.level} />}
-                <span>{explaining.result.text}</span>
-              </p>
-              <p className="mt-3 text-[11px] text-muted">
-                Suggestion from {explaining.result.model} on this Mac (only names and sizes were
-                shared). DiskPilot’s safety rules still decide what can be removed.
-              </p>
-            </>
-          )}
+          <ExplanationPanel state={explaining.state} />
         </Modal>
       )}
       {deleting && (

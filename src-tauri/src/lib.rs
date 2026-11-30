@@ -95,7 +95,7 @@ pub fn run() {
             commands::organize::get_organize_plan,
             commands::organize::apply_moves,
             commands::smart::get_trend,
-            commands::smart::explain_folder,
+            commands::smart::explain_item,
             commands::smart::get_ollama_models,
             commands::settings::get_settings,
             commands::settings::save_settings,

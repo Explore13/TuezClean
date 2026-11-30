@@ -17,12 +17,21 @@ const TIMEOUT: Duration = Duration::from_secs(90);
 /// Children listed in the prompt.
 const MAX_CHILDREN: usize = 20;
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Explanation {
     /// AI's suggested level; the guard still decides what may be deleted.
     pub level: Option<Level>,
-    pub text: String,
+    /// What the item is.
+    pub what: String,
+    /// What happens if it is deleted.
+    pub risk: String,
+    /// What could stop working.
+    pub breaks: String,
+    /// What will not be affected.
+    pub unaffected: String,
+    /// How to get it back.
+    pub restore: String,
     pub model: String,
 }
 
@@ -50,49 +59,91 @@ pub fn describe_children(dir: &Path) -> Vec<(String, Option<u64>)> {
 
 pub fn build_prompt(
     path: &str,
+    is_dir: bool,
     total_size: Option<u64>,
     children: &[(String, Option<u64>)],
 ) -> String {
+    let size = total_size.map_or_else(String::new, |s| {
+        if s >= 1_000_000_000 {
+            format!(" It uses {:.1} GB.", s as f64 / 1e9)
+        } else {
+            format!(" It uses {:.1} MB.", s as f64 / 1e6)
+        }
+    });
     let mut listing = String::new();
-    for (name, size) in children {
-        match size {
-            Some(s) => listing.push_str(&format!("- {name} ({:.1} MB)\n", *s as f64 / 1e6)),
-            None => listing.push_str(&format!("- {name}\n")),
+    if is_dir {
+        listing.push_str("Some items inside:\n");
+        for (name, size) in children {
+            match size {
+                Some(s) => listing.push_str(&format!("- {name} ({:.1} MB)\n", *s as f64 / 1e6)),
+                None => listing.push_str(&format!("- {name}\n")),
+            }
         }
     }
-    let size = total_size.map_or_else(String::new, |s| {
-        format!(" It uses {:.1} GB.", s as f64 / 1e9)
-    });
+    let kind = if is_dir { "Folder" } else { "File" };
     format!(
-        "You help a Mac user understand their disk. Folder: {path}.{size}\n\
-         Some items inside:\n{listing}\n\
-         Reply in this exact format, nothing else:\n\
+        "You help a Mac user decide whether to delete something. {kind}: {path}.{size}\n{listing}\n\
+         Reply in exactly this format, one short plain sentence per line, nothing else:\n\
          LEVEL: safe | review | keep\n\
-         <one or two short, plain sentences: what this folder is, and whether deleting it is safe and why>\n\
+         WHAT: what this {} is and which app or tool uses it\n\
+         RISK: what happens if it is deleted\n\
+         BREAKS: what could stop working or need setting up again (say \"Nothing\" if nothing)\n\
+         SAFE: what will not be affected\n\
+         RESTORE: how to get it back if needed\n\
          Use safe only for caches or build output that is recreated automatically; keep for personal \
-         files, app data, or anything you are unsure about."
+         files, app data, or anything you are unsure about.",
+        kind.to_lowercase()
     )
 }
 
-/// Parse "LEVEL: safe\nexplanation…". Unknown levels become `None` (shown without a dot).
-pub fn parse_reply(reply: &str) -> (Option<Level>, String) {
-    let mut lines = reply.trim().lines();
-    let first = lines.next().unwrap_or_default().trim().to_ascii_lowercase();
-    let level = first
-        .strip_prefix("level:")
-        .map(str::trim)
-        .and_then(|l| match l {
-            "safe" => Some(Level::Safe),
-            "review" => Some(Level::Review),
-            "keep" => Some(Level::Keep),
-            _ => None,
-        });
-    let text = if level.is_some() || first.starts_with("level:") {
-        lines.collect::<Vec<_>>().join(" ")
-    } else {
-        reply.trim().to_owned()
-    };
-    (level, text.trim().to_owned())
+/// Parse the labelled reply. Unknown or missing sections stay empty; if no section is found,
+/// the whole reply becomes `what` so nothing the model said is lost.
+pub fn parse_reply(reply: &str) -> Explanation {
+    let mut out = Explanation::default();
+    let mut current: Option<&str> = None;
+    let mut found = false;
+    for raw in reply.trim().lines() {
+        let line = raw.trim().trim_start_matches(['*', '-', ' ']);
+        let upper = line.to_ascii_uppercase();
+        let section = ["LEVEL", "WHAT", "RISK", "BREAKS", "SAFE", "RESTORE"]
+            .into_iter()
+            .find(|k| upper.starts_with(&format!("{k}:")));
+        let text = match section {
+            Some(k) => {
+                found = true;
+                current = Some(k);
+                line[k.len() + 1..].trim()
+            }
+            None => line,
+        };
+        if text.is_empty() {
+            continue;
+        }
+        let target = match current {
+            Some("LEVEL") => {
+                out.level = match text.to_ascii_lowercase().trim_matches(['*', '.', ' ']) {
+                    "safe" => Some(Level::Safe),
+                    "review" => Some(Level::Review),
+                    "keep" => Some(Level::Keep),
+                    _ => None,
+                };
+                continue;
+            }
+            Some("RISK") => &mut out.risk,
+            Some("BREAKS") => &mut out.breaks,
+            Some("SAFE") => &mut out.unaffected,
+            Some("RESTORE") => &mut out.restore,
+            _ => &mut out.what,
+        };
+        if !target.is_empty() {
+            target.push(' ');
+        }
+        target.push_str(text);
+    }
+    if !found {
+        out.what = reply.trim().to_owned();
+    }
+    out
 }
 
 /// Decode an HTTP/1.1 response body (Content-Length, chunked, or read-to-close).
@@ -164,21 +215,24 @@ fn post_generate(model: &str, prompt: &str) -> AppResult<String> {
         .ok_or_else(|| AppError::Explainer("unexpected answer from Ollama".into()))
 }
 
+/// Explain a file or folder. Only its path, size and (for folders) item names and sizes are sent.
 pub fn explain(path: &Path, total_size: Option<u64>, model: &str) -> AppResult<Explanation> {
     if model.trim().is_empty() {
         return Err(AppError::Explainer(
             "choose a model in Settings first".into(),
         ));
     }
-    let children = describe_children(path);
-    let prompt = build_prompt(&path.to_string_lossy(), total_size, &children);
+    let is_dir = path.is_dir();
+    let children = if is_dir {
+        describe_children(path)
+    } else {
+        Vec::new()
+    };
+    let prompt = build_prompt(&path.to_string_lossy(), is_dir, total_size, &children);
     let reply = post_generate(model, &prompt)?;
-    let (level, text) = parse_reply(&reply);
-    Ok(Explanation {
-        level,
-        text,
-        model: model.to_owned(),
-    })
+    let mut explanation = parse_reply(&reply);
+    explanation.model = model.to_owned();
+    Ok(explanation)
 }
 
 #[cfg(test)]
@@ -191,28 +245,50 @@ mod tests {
         std::fs::write(dir.path().join("secret-notes.txt"), b"PRIVATE CONTENT").unwrap();
         std::fs::create_dir(dir.path().join("sub")).unwrap();
         let children = describe_children(dir.path());
-        let prompt = build_prompt("/Users/me/x", Some(2_000_000_000), &children);
+        let prompt = build_prompt("/Users/me/x", true, Some(2_000_000_000), &children);
         assert!(prompt.contains("secret-notes.txt"));
         assert!(prompt.contains("sub/"));
         assert!(prompt.contains("2.0 GB"));
+        assert!(prompt.contains("BREAKS:"));
         assert!(
             !prompt.contains("PRIVATE CONTENT"),
             "file contents must never be sent"
         );
+        let file_prompt = build_prompt("/Users/me/a.dmg", false, Some(5_000_000), &[]);
+        assert!(file_prompt.contains("File: /Users/me/a.dmg"));
+        assert!(file_prompt.contains("5.0 MB"));
+        assert!(!file_prompt.contains("items inside"));
     }
 
     #[test]
-    fn parses_replies() {
-        assert_eq!(
-            parse_reply("LEVEL: safe\nTurborepo cache. Rebuilt on next build."),
-            (
-                Some(Level::Safe),
-                "Turborepo cache. Rebuilt on next build.".into()
-            )
+    fn parses_sectioned_replies() {
+        let e = parse_reply(
+            "LEVEL: safe\nWHAT: Turborepo build cache.\nRISK: Next build is slower.\nBREAKS: Nothing.\nSAFE: Your source code.\nRESTORE: Run the build again.",
         );
-        assert_eq!(parse_reply("level: KEEP\nPhotos.").0, Some(Level::Keep));
-        assert_eq!(parse_reply("LEVEL: maybe\nNot sure.").0, None);
-        assert_eq!(parse_reply("Just text."), (None, "Just text.".into()));
+        assert_eq!(e.level, Some(Level::Safe));
+        assert_eq!(e.what, "Turborepo build cache.");
+        assert_eq!(e.risk, "Next build is slower.");
+        assert_eq!(e.breaks, "Nothing.");
+        assert_eq!(e.unaffected, "Your source code.");
+        assert_eq!(e.restore, "Run the build again.");
+    }
+
+    #[test]
+    fn tolerates_markdown_case_and_wrapped_lines() {
+        let e = parse_reply(
+            "**level:** keep\n- what: Photos library.\n  It holds all photos.\nrisk: Photos are lost.",
+        );
+        assert_eq!(e.level, Some(Level::Keep));
+        assert_eq!(e.what, "Photos library. It holds all photos.");
+        assert_eq!(e.risk, "Photos are lost.");
+    }
+
+    #[test]
+    fn unstructured_reply_is_kept_whole() {
+        let e = parse_reply("It is a cache folder for Xcode.");
+        assert_eq!(e.level, None);
+        assert_eq!(e.what, "It is a cache folder for Xcode.");
+        assert_eq!(parse_reply("LEVEL: maybe\nWHAT: x").level, None);
     }
 
     #[test]

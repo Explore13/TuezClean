@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   Crumb,
+  ItemExplanation,
   EntryView,
   ScanFinished,
   ScanProgress,
@@ -94,13 +95,7 @@ const ipcMock = vi.hoisted(() => ({
   onScanFinished: vi.fn<(h: (f: ScanFinished) => void) => Promise<() => void>>(),
   getUnreadableFolders: vi.fn<() => Promise<string[] | null>>(),
   getTrend: vi.fn<() => Promise<{ time: number; totalBytes: number; availableBytes: number }[]>>(),
-  explainFolder:
-    vi.fn<
-      (
-        p: string,
-        s: number | null,
-      ) => Promise<{ level: "safe" | null; text: string; model: string }>
-    >(),
+  explainItem: vi.fn<(p: string, s: number | null) => Promise<ItemExplanation>>(),
 }));
 
 vi.mock("../lib/ipc", async (importOriginal) => {
@@ -321,10 +316,19 @@ describe("smart extras", () => {
 
   it("explains a folder only when Ask AI is on", async () => {
     setupIndex();
-    ipcMock.explainFolder.mockResolvedValue({
-      level: "safe",
-      text: "Build cache.",
-      model: "qwen3.5:latest",
+    ipcMock.explainItem.mockResolvedValue({
+      protected: null,
+      rule: null,
+      ai: {
+        level: "safe",
+        what: "Build cache.",
+        risk: "Next build is slower.",
+        breaks: "Nothing.",
+        unaffected: "Your code.",
+        restore: "Build again.",
+        model: "qwen3.5:latest",
+      },
+      aiNote: null,
     });
     const { unmount } = render(<OverviewView />);
     await screen.findByRole("list", { name: "Folder contents" });
@@ -336,10 +340,11 @@ describe("smart extras", () => {
       />,
     );
     await userEvent.click(await screen.findByRole("button", { name: "Explain Users" }));
-    expect(ipcMock.explainFolder).toHaveBeenCalledWith("/Users", 7_000_000);
+    expect(ipcMock.explainItem).toHaveBeenCalledWith("/Users", 7_000_000);
     const dialog = await screen.findByRole("dialog", { name: "What is Users?" });
     expect(await within(dialog).findByText("Build cache.")).toBeInTheDocument();
     expect(dialog).toHaveTextContent("only names and sizes were shared");
+    expect(dialog).toHaveTextContent("Could stop working");
   });
 });
 
