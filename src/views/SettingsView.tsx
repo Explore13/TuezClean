@@ -196,6 +196,17 @@ export function SettingsView({ settings, updateSettings, replaceSettings }: Prop
           />
         </Section>
 
+        <Section title="Google Drive">
+          <p className="text-muted">
+            DiskPilot uses your local Google Drive folder (Drive for desktop) — no sign-in, nothing
+            uploaded.
+          </p>
+          <label className="mt-2 flex items-center gap-2 text-muted">
+            <input type="checkbox" disabled checked={false} readOnly />
+            Connect Google account for exact matching (coming later)
+          </label>
+        </Section>
+
         <Section title="Ignored suggestions">
           {settings.ignoredPaths.length === 0 ? (
             <p className="text-muted">

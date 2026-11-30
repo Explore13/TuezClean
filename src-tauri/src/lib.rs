@@ -4,6 +4,7 @@ mod actions;
 mod classifier;
 mod cleaners;
 mod commands;
+mod duplicates;
 mod error;
 mod files;
 mod index;
@@ -85,6 +86,8 @@ pub fn run() {
             commands::devtools::get_dev_cleanup,
             commands::devtools::run_tool_cleaner,
             commands::devtools::remove_ollama_model,
+            commands::duplicates::find_duplicates,
+            commands::duplicates::find_drive_matches,
             commands::settings::get_settings,
             commands::settings::save_settings,
         ])

@@ -53,7 +53,15 @@ describe("App", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Recents" })).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    for (const name of ["Recents", "Files", "Overview", "Clean up", "History", "Settings"]) {
+    for (const name of [
+      "Recents",
+      "Files",
+      "Overview",
+      "Clean up",
+      "Duplicates",
+      "History",
+      "Settings",
+    ]) {
       expect(nav).toHaveTextContent(name);
     }
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

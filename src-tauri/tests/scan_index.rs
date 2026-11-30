@@ -245,3 +245,19 @@ fn finds_entries_by_path_and_lists_child_sizes() {
         None
     );
 }
+
+#[test]
+fn finds_files_by_size_and_duplicate_sizes() {
+    let f = scanned_fixture();
+    write_file(&f.root.join("photos/copy-of-small.jpg"), 50_000);
+    let progress = ScanProgress::default();
+    run_scan(&f.root, "Fixture", &f.index, &progress).unwrap();
+    let r = reader(&f);
+    let same = r.files_with_sizes(&[50_000]).unwrap();
+    let mut names: Vec<&str> = same.iter().map(|e| e.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["copy-of-small.jpg", "small.jpg"]);
+    assert_eq!(r.duplicate_sizes(1, 100).unwrap(), [50_000]);
+    assert!(r.duplicate_sizes(60_000, 100).unwrap().is_empty());
+    assert!(r.files_with_sizes(&[]).unwrap().is_empty());
+}

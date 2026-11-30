@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { formatBytes } from "../lib/format";
 import { ipc, type BuildInfo, type Settings, type VolumeStatus } from "../lib/ipc";
 import { CleanupView } from "../views/CleanupView";
+import { DuplicatesView } from "../views/DuplicatesView";
 import { FilesView } from "../views/FilesView";
 import { FullDiskAccessView } from "../views/FullDiskAccessView";
 import { HistoryView } from "../views/HistoryView";
@@ -12,13 +13,14 @@ import { Sidebar, type NavItem } from "./Sidebar";
 import { useFullDiskAccess } from "./useFullDiskAccess";
 import { useSettings } from "./useSettings";
 
-type Section = "recents" | "files" | "overview" | "cleanup" | "history" | "settings";
+type Section = "recents" | "files" | "overview" | "cleanup" | "duplicates" | "history" | "settings";
 
 const SECTIONS: readonly NavItem<Section>[] = [
   { key: "recents", label: "Recents" },
   { key: "files", label: "Files" },
   { key: "overview", label: "Overview" },
   { key: "cleanup", label: "Clean up" },
+  { key: "duplicates", label: "Duplicates" },
   { key: "history", label: "History" },
   { key: "settings", label: "Settings" },
 ];
@@ -34,6 +36,7 @@ const VIEWS: Record<Section, (props: ViewProps) => React.JSX.Element> = {
   files: FilesView,
   overview: OverviewView,
   cleanup: CleanupView,
+  duplicates: DuplicatesView,
   history: HistoryView,
   settings: SettingsView,
 };

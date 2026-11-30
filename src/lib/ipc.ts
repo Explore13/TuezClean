@@ -277,6 +277,43 @@ export interface ToolRun {
   simulated: boolean;
 }
 
+export interface DuplicateFile {
+  path: string;
+  name: string;
+  modified: number | null;
+  protected: boolean;
+}
+
+export interface DuplicateGroup {
+  size: number;
+  files: DuplicateFile[];
+  reclaimable: number;
+}
+
+export interface DuplicatesReport {
+  groups: DuplicateGroup[];
+  partial: boolean;
+  bytesRead: number;
+}
+
+export type Confidence = "exact" | "likely" | "possible";
+
+export interface DriveMatch {
+  localPath: string;
+  localName: string;
+  size: number;
+  drivePath: string;
+  confidence: Confidence;
+  modified: number | null;
+}
+
+export interface DriveReport {
+  accounts: string[];
+  driveFiles: number;
+  matches: DriveMatch[];
+  downloaded: { path: string; size: number }[];
+}
+
 export type ScanFinished =
   { status: "completed" } | { status: "cancelled" } | { status: "failed"; message: string };
 
@@ -362,6 +399,8 @@ export const ipc = {
   setOpenAtLogin: (enabled: boolean) => call<Settings>("set_open_at_login", { enabled }),
   sendTestAlert: () => call<null>("send_test_alert"),
   getDevCleanup: () => call<DevCleanup>("get_dev_cleanup"),
+  findDuplicates: () => call<DuplicatesReport | null>("find_duplicates"),
+  findDriveMatches: () => call<DriveReport | null>("find_drive_matches"),
   runToolCleaner: (id: string) => call<ToolRun>("run_tool_cleaner", { id }),
   removeOllamaModel: (name: string) => call<ToolRun>("remove_ollama_model", { name }),
   getSuggestions: () => call<Category[] | null>("get_suggestions"),

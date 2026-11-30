@@ -332,6 +332,38 @@ impl IndexReader {
             .collect()
     }
 
+    /// Files whose apparent size is one of `sizes` (any order). Paths included.
+    pub fn files_with_sizes(&self, sizes: &[i64]) -> AppResult<Vec<EntryView>> {
+        let mut out = Vec::new();
+        for chunk in sizes.chunks(500) {
+            let placeholders = vec!["?"; chunk.len()].join(",");
+            let sql = format!(
+                "SELECT {ENTRY_COLUMNS} FROM entries WHERE is_dir = 0 AND logical_size IN ({placeholders})"
+            );
+            let mut stmt = self.conn.prepare(&sql)?;
+            let raws: Vec<RawEntry> = stmt
+                .query_map(rusqlite::params_from_iter(chunk.iter()), raw_from_row)?
+                .collect::<rusqlite::Result<_>>()?;
+            for raw in raws {
+                let path = self.display.display(&self.real_path(raw.id)?);
+                out.push(view(raw, path));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Apparent sizes (at least `min_size`) shared by two or more files, largest first.
+    pub fn duplicate_sizes(&self, min_size: i64, limit: u32) -> AppResult<Vec<i64>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT logical_size FROM entries WHERE is_dir = 0 AND logical_size >= ?1 \
+             GROUP BY logical_size HAVING COUNT(*) > 1 ORDER BY logical_size DESC LIMIT ?2",
+        )?;
+        let sizes = stmt
+            .query_map(params![min_size, limit.min(MAX_LIST_LIMIT)], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(sizes)
+    }
+
     /// Map a path the user sees to its Data-volume path for `find_by_path`.
     pub fn data_path(&self, shown: &Path) -> Option<PathBuf> {
         self.display.to_data_path(shown)
