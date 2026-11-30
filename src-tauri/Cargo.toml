@@ -1,0 +1,42 @@
+[package]
+name = "diskpilot"
+version = "0.1.0"
+description = "Storage insight and safe cleanup for macOS"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[lib]
+name = "diskpilot_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[dependencies]
+log = "0.4.35"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2.7.0"
+tauri-plugin-log = "2.10.2"
+tauri-plugin-notification = "2.8.1"
+thiserror = "2.0.21"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

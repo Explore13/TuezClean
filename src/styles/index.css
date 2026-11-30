@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. The only place colours are defined.
+ * Components use the Tailwind names below (bg-surface, text-muted, …), never raw hex.
+ * Light and dark follow the system.
+ */
+:root {
+  --dp-bg: #f5f5f7;
+  --dp-surface: #ffffff;
+  --dp-sidebar: #ececee;
+  --dp-border: #e0e0e4;
+  --dp-text: #1d1d1f;
+  --dp-muted: #6e6e73;
+  --dp-accent: #2b6cb0;
+  --dp-accent-hover: #245a94;
+  --dp-on-accent: #ffffff;
+  --dp-safe: #1f9d55;
+  --dp-review: #c98a00;
+  --dp-keep: #d64545;
+  --dp-focus: #2b6cb0;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --dp-bg: #1c1c1e;
+    --dp-surface: #2c2c2e;
+    --dp-sidebar: #232325;
+    --dp-border: #3a3a3c;
+    --dp-text: #f5f5f7;
+    --dp-muted: #a1a1a6;
+    --dp-accent: #5a9ae0;
+    --dp-accent-hover: #74abe8;
+    --dp-on-accent: #0b1b2e;
+    --dp-safe: #3cc576;
+    --dp-review: #e5ab2e;
+    --dp-keep: #ef6a6a;
+    --dp-focus: #74abe8;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--dp-bg);
+  --color-surface: var(--dp-surface);
+  --color-sidebar: var(--dp-sidebar);
+  --color-border: var(--dp-border);
+  --color-text: var(--dp-text);
+  --color-muted: var(--dp-muted);
+  --color-accent: var(--dp-accent);
+  --color-accent-hover: var(--dp-accent-hover);
+  --color-on-accent: var(--dp-on-accent);
+  --color-safe: var(--dp-safe);
+  --color-review: var(--dp-review);
+  --color-keep: var(--dp-keep);
+  --color-focus: var(--dp-focus);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--dp-bg);
+  color: var(--dp-text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+/* Paths and other copyable text opt back into selection. */
+.selectable {
+  user-select: text;
+  cursor: text;
+}
+
+:focus-visible {
+  outline: 2px solid var(--dp-focus);
+  outline-offset: 2px;
+}
