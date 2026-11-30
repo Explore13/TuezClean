@@ -50,6 +50,42 @@ pub struct EntryView {
     pub summarized: bool,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SearchQuery {
+    pub text: String,
+    pub include_folders: bool,
+    pub min_size: Option<i64>,
+    pub modified_before: Option<i64>,
+    pub modified_after: Option<i64>,
+    pub limit: u32,
+}
+
+/// User term → SQL LIKE pattern: `*`→`%`, `?`→`_`, literal `%`/`_`/`\` escaped;
+/// without wildcards the term may appear anywhere in the name.
+pub fn like_pattern(term: &str) -> String {
+    let mut out = String::new();
+    let mut wildcard = false;
+    for c in term.chars() {
+        match c {
+            '*' => {
+                out.push('%');
+                wildcard = true;
+            }
+            '?' => {
+                out.push('_');
+                wildcard = true;
+            }
+            '%' | '_' | '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+    }
+    if wildcard { out } else { format!("%{out}%") }
+}
+
 /// Size information for a child, keyed by its raw file name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChildStat {
@@ -362,6 +398,63 @@ impl IndexReader {
             .query_map(params![min_size, limit.min(MAX_LIST_LIMIT)], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(sizes)
+    }
+
+    /// Search names. Each whitespace-separated term must appear in the name (case-insensitive);
+    /// `*` and `?` work as wildcards (`*.psd`). Largest first.
+    pub fn search(&self, query: &SearchQuery) -> AppResult<Vec<EntryView>> {
+        let mut sql = format!("SELECT {ENTRY_COLUMNS} FROM entries WHERE parent_id IS NOT NULL");
+        let mut args: Vec<rusqlite::types::Value> = Vec::new();
+        for term in query.text.split_whitespace().take(8) {
+            sql.push_str(" AND CAST(name AS TEXT) LIKE ? ESCAPE '\\'");
+            args.push(like_pattern(term).into());
+        }
+        if !query.include_folders {
+            sql.push_str(" AND is_dir = 0");
+        }
+        if let Some(min) = query.min_size {
+            sql.push_str(" AND size >= ?");
+            args.push(min.into());
+        }
+        if let Some(before) = query.modified_before {
+            sql.push_str(" AND modified < ?");
+            args.push(before.into());
+        }
+        if let Some(after) = query.modified_after {
+            sql.push_str(" AND modified >= ?");
+            args.push(after.into());
+        }
+        sql.push_str(&format!(
+            " ORDER BY size DESC LIMIT {}",
+            query.limit.min(MAX_LIST_LIMIT)
+        ));
+        let mut stmt = self.conn.prepare(&sql)?;
+        let raws: Vec<RawEntry> = stmt
+            .query_map(rusqlite::params_from_iter(args), raw_from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        raws.into_iter()
+            .map(|raw| {
+                let path = self.display.display(&self.real_path(raw.id)?);
+                Ok(view(raw, path))
+            })
+            .collect()
+    }
+
+    /// Empty folders (no files inside, recursively), excluding the scan root.
+    pub fn empty_dirs(&self, limit: u32) -> AppResult<Vec<EntryView>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {ENTRY_COLUMNS} FROM entries WHERE is_dir = 1 AND file_count = 0 AND parent_id IS NOT NULL \
+             AND flags = 0 LIMIT ?1"
+        ))?;
+        let raws: Vec<RawEntry> = stmt
+            .query_map([limit.min(MAX_LIST_LIMIT)], raw_from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        raws.into_iter()
+            .map(|raw| {
+                let path = self.display.display(&self.real_path(raw.id)?);
+                Ok(view(raw, path))
+            })
+            .collect()
     }
 
     /// Map a path the user sees to its Data-volume path for `find_by_path`.

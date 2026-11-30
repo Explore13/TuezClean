@@ -6,14 +6,25 @@ import { DuplicatesView } from "../views/DuplicatesView";
 import { FilesView } from "../views/FilesView";
 import { FullDiskAccessView } from "../views/FullDiskAccessView";
 import { HistoryView } from "../views/HistoryView";
+import { OrganizeView } from "../views/OrganizeView";
 import { OverviewView } from "../views/OverviewView";
 import { RecentsView } from "../views/RecentsView";
+import { SearchView } from "../views/SearchView";
 import { SettingsView } from "../views/SettingsView";
 import { Sidebar, type NavItem } from "./Sidebar";
 import { useFullDiskAccess } from "./useFullDiskAccess";
 import { useSettings } from "./useSettings";
 
-type Section = "recents" | "files" | "overview" | "cleanup" | "duplicates" | "history" | "settings";
+type Section =
+  | "recents"
+  | "files"
+  | "overview"
+  | "cleanup"
+  | "duplicates"
+  | "search"
+  | "organize"
+  | "history"
+  | "settings";
 
 const SECTIONS: readonly NavItem<Section>[] = [
   { key: "recents", label: "Recents" },
@@ -21,6 +32,8 @@ const SECTIONS: readonly NavItem<Section>[] = [
   { key: "overview", label: "Overview" },
   { key: "cleanup", label: "Clean up" },
   { key: "duplicates", label: "Duplicates" },
+  { key: "search", label: "Search" },
+  { key: "organize", label: "Organize" },
   { key: "history", label: "History" },
   { key: "settings", label: "Settings" },
 ];
@@ -37,6 +50,8 @@ const VIEWS: Record<Section, (props: ViewProps) => React.JSX.Element> = {
   overview: OverviewView,
   cleanup: CleanupView,
   duplicates: DuplicatesView,
+  search: SearchView,
+  organize: OrganizeView,
   history: HistoryView,
   settings: SettingsView,
 };

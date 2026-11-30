@@ -2,4 +2,5 @@
 
 pub mod delete;
 pub mod log;
+pub mod moves;
 pub mod trash;

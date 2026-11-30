@@ -17,6 +17,8 @@ pub enum Method {
     Trash,
     Permanent,
     Command,
+    /// Organizer move; `trash_path` holds the new location.
+    Move,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,7 +38,7 @@ pub struct ActionEntry {
 
 impl ActionEntry {
     pub fn can_undo(&self) -> bool {
-        self.method == Method::Trash
+        matches!(self.method, Method::Trash | Method::Move)
             && !self.undone
             && self
                 .trash_path
@@ -100,9 +102,9 @@ impl ActionLog {
             .iter_mut()
             .find(|e| e.id == id)
             .ok_or_else(|| AppError::Undo("that action is no longer in the history".into()))?;
-        if entry.method != Method::Trash {
+        if !matches!(entry.method, Method::Trash | Method::Move) {
             return Err(AppError::Undo(
-                "only items moved to the Trash can be put back".into(),
+                "only items moved to the Trash or moved by Organize can be put back".into(),
             ));
         }
         if entry.undone {
@@ -114,9 +116,11 @@ impl ActionLog {
             .ok_or_else(|| AppError::Undo("the Trash location is unknown".into()))?;
         let original = PathBuf::from(&entry.original_path);
         if !Path::new(&trash).exists() {
-            return Err(AppError::Undo(
-                "it is no longer in the Trash (the Trash may have been emptied)".into(),
-            ));
+            return Err(AppError::Undo(if entry.method == Method::Move {
+                "it is no longer where DiskPilot moved it".into()
+            } else {
+                "it is no longer in the Trash (the Trash may have been emptied)".into()
+            }));
         }
         if std::fs::symlink_metadata(&original).is_ok() {
             return Err(AppError::Undo(
@@ -217,6 +221,22 @@ mod tests {
             .unwrap();
         assert!(!gone.can_undo());
         assert!(log.undo(gone.id).is_err());
+    }
+
+    #[test]
+    fn organizer_moves_can_be_undone() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("Downloads/a.pdf");
+        let moved = dir.path().join("Downloads/Documents/a.pdf");
+        std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+        std::fs::write(&moved, b"pdf").unwrap();
+        let log = ActionLog::load(dir.path(), 1_000);
+        let mut e = trashed(&original, &moved);
+        e.method = Method::Move;
+        let e = log.record(e).unwrap();
+        assert!(e.can_undo());
+        log.undo(e.id).unwrap();
+        assert!(original.exists() && !moved.exists());
     }
 
     #[test]

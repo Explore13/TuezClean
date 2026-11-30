@@ -223,7 +223,7 @@ export interface DeleteResult {
 export interface HistoryEntry {
   id: number;
   time: number;
-  method: "trash" | "permanent" | "command";
+  method: "trash" | "permanent" | "command" | "move";
   originalPath: string;
   trashPath: string | null;
   size: number;
@@ -314,6 +314,41 @@ export interface DriveReport {
   downloaded: { path: string; size: number }[];
 }
 
+export interface SearchRequest {
+  text: string;
+  includeFolders: boolean;
+  minSize: number | null;
+  modifiedBefore: number | null;
+  modifiedAfter: number | null;
+  kind: FileKind | null;
+}
+
+export interface SearchHit extends EntryView {
+  kind: FileKind;
+}
+
+export interface ProposedMove {
+  from: string;
+  to: string;
+  name: string;
+  folder: string;
+  size: number;
+}
+
+export interface OrganizePlan {
+  tidy: { root: string; label: string; moves: ProposedMove[] }[];
+  emptyFolders: string[];
+  outsideProjects: string[];
+  nested: { path: string; depth: number }[];
+}
+
+export interface MoveResult {
+  from: string;
+  to: string;
+  outcome: "moved" | "simulated" | "skipped" | "failed";
+  message: string | null;
+}
+
 export type ScanFinished =
   { status: "completed" } | { status: "cancelled" } | { status: "failed"; message: string };
 
@@ -400,6 +435,11 @@ export const ipc = {
   sendTestAlert: () => call<null>("send_test_alert"),
   getDevCleanup: () => call<DevCleanup>("get_dev_cleanup"),
   findDuplicates: () => call<DuplicatesReport | null>("find_duplicates"),
+  searchFiles: (request: SearchRequest) =>
+    call<SearchHit[] | null>("search_files", { request: { ...request, limit: 0 } }),
+  getOrganizePlan: () => call<OrganizePlan>("get_organize_plan"),
+  applyMoves: (moves: { from: string; to: string }[]) =>
+    call<MoveResult[]>("apply_moves", { moves }),
   findDriveMatches: () => call<DriveReport | null>("find_drive_matches"),
   runToolCleaner: (id: string) => call<ToolRun>("run_tool_cleaner", { id }),
   removeOllamaModel: (name: string) => call<ToolRun>("remove_ollama_model", { name }),

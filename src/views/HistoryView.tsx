@@ -7,6 +7,7 @@ const METHOD_LABEL: Record<HistoryEntry["method"], string> = {
   trash: "Moved to Trash",
   permanent: "Deleted permanently",
   command: "Cleaned with tool",
+  move: "Moved by Organize",
 };
 
 /** Everything DiskPilot removed in the last 30 days, with undo for Trash moves. */

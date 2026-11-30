@@ -4,7 +4,9 @@
 use std::fs;
 use std::path::Path;
 
-use diskpilot_lib::testing::{DisplayPaths, IndexReader, ScanOutcome, ScanProgress, run_scan};
+use diskpilot_lib::testing::{
+    DisplayPaths, IndexReader, ScanOutcome, ScanProgress, SearchQuery, like_pattern, run_scan,
+};
 
 fn write_file(path: &Path, bytes: usize) {
     fs::write(path, vec![1u8; bytes]).unwrap();
@@ -260,4 +262,66 @@ fn finds_files_by_size_and_duplicate_sizes() {
     assert_eq!(r.duplicate_sizes(1, 100).unwrap(), [50_000]);
     assert!(r.duplicate_sizes(60_000, 100).unwrap().is_empty());
     assert!(r.files_with_sizes(&[]).unwrap().is_empty());
+}
+
+#[test]
+fn search_by_name_parts_wildcards_and_filters() {
+    let f = scanned_fixture();
+    let r = reader(&f);
+    let q = |text: &str| SearchQuery {
+        text: text.into(),
+        limit: 100,
+        ..SearchQuery::default()
+    };
+    let names = |q: SearchQuery| -> Vec<String> {
+        let mut n: Vec<String> = r.search(&q).unwrap().into_iter().map(|e| e.name).collect();
+        n.sort();
+        n
+    };
+    assert_eq!(names(q("BIG")), ["big.jpg"]);
+    assert_eq!(names(q("*.jpg")), ["big.jpg", "small.jpg"]);
+    assert_eq!(names(q("notes spaces")), ["notes with spaces & ü.txt"]);
+    assert!(names(q("photos")).is_empty(), "folders excluded by default");
+    assert_eq!(
+        names(SearchQuery {
+            include_folders: true,
+            ..q("photos")
+        }),
+        ["photos"]
+    );
+    assert_eq!(
+        names(SearchQuery {
+            min_size: Some(1_000_000),
+            ..q("*.jpg")
+        }),
+        ["big.jpg"]
+    );
+    assert!(
+        names(SearchQuery {
+            modified_before: Some(0),
+            ..q("*.jpg")
+        })
+        .is_empty()
+    );
+    // Cache contents are not indexed, so not searchable.
+    assert!(names(q("huge.js")).is_empty());
+    // Literal % and _ do not act as wildcards.
+    assert!(names(q("%")).is_empty());
+    assert_eq!(like_pattern("a_b"), "%a\\_b%");
+    assert_eq!(like_pattern("*.psd"), "%.psd");
+}
+
+#[test]
+fn lists_empty_folders() {
+    let f = scanned_fixture();
+    fs::create_dir_all(f.root.join("old/empty/nested")).unwrap();
+    run_scan(&f.root, "Fixture", &f.index, &ScanProgress::default()).unwrap();
+    let names: Vec<String> = reader(&f)
+        .empty_dirs(100)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    assert!(names.contains(&"nested".to_owned()));
+    assert!(names.contains(&"old".to_owned()));
 }

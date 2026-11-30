@@ -9,6 +9,7 @@ pub mod duplicates;
 pub mod files;
 pub mod finder;
 pub mod index;
+pub mod organize;
 pub mod permissions;
 pub mod scan;
 pub mod settings;

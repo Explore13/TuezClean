@@ -227,7 +227,7 @@ Free space is read with `volumeAvailableCapacityForImportantUsage` (includes pur
 
 ### Reorganize (suggestions only, always previewed)
 - **Downloads / Desktop:** group by type and age (`Installers/`, `Images/`, `PDFs/`, `Archive/2025/`).
-- **Scattered projects:** detect code projects outside `~/Workspace` → suggest moving them.
+- **Scattered projects:** detect code projects outside `~/Workspace` and **list them with Reveal only** — SAFETY.md forbids DiskPilot from moving source code (decided 30 Nov 2026).
 - **Empty folders**, deeply nested single-child folders, duplicate folders.
 - **Dry-run view:** "Before → After" tree; apply all, apply selected, or skip. Every move is logged and undoable.
 

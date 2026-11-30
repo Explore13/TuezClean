@@ -9,6 +9,7 @@ mod error;
 mod files;
 mod index;
 mod monitor;
+mod organizer;
 mod permissions;
 mod platform;
 mod safety;
@@ -26,7 +27,7 @@ use tauri_plugin_autostart::MacosLauncher;
 /// Re-exports for integration tests in `tests/`. Not used by the app.
 #[doc(hidden)]
 pub mod testing {
-    pub use crate::index::IndexReader;
+    pub use crate::index::{IndexReader, SearchQuery, like_pattern};
     pub use crate::platform::firmlinks::DisplayPaths;
     pub use crate::scan_job::{ScanOutcome, run_scan};
     pub use crate::scanner::ScanProgress;
@@ -88,6 +89,9 @@ pub fn run() {
             commands::devtools::remove_ollama_model,
             commands::duplicates::find_duplicates,
             commands::duplicates::find_drive_matches,
+            commands::organize::search_files,
+            commands::organize::get_organize_plan,
+            commands::organize::apply_moves,
             commands::settings::get_settings,
             commands::settings::save_settings,
         ])

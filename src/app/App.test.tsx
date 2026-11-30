@@ -59,6 +59,8 @@ describe("App", () => {
       "Overview",
       "Clean up",
       "Duplicates",
+      "Search",
+      "Organize",
       "History",
       "Settings",
     ]) {
