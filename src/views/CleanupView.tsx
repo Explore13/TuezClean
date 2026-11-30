@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
+import { DevToolsPanel } from "./DevToolsPanel";
 import { SafetyDot } from "../components/SafetyDot";
 import { VirtualRows } from "../components/VirtualRows";
 import { formatBytes, formatCount, formatDate, formatRelative } from "../lib/format";
@@ -18,10 +19,13 @@ interface Props {
   updateSettings: (change: (s: Settings) => Settings) => Promise<void>;
 }
 
-const TABS: { level: Level; label: string }[] = [
-  { level: "safe", label: "Safe to clean" },
-  { level: "review", label: "Review" },
-  { level: "keep", label: "Keep" },
+type Tab = Level | "dev";
+
+const TABS: { key: Tab; label: string }[] = [
+  { key: "safe", label: "Safe to clean" },
+  { key: "review", label: "Review" },
+  { key: "dev", label: "Developer tools" },
+  { key: "keep", label: "Keep" },
 ];
 
 const ITEM_HEIGHT = 44;
@@ -30,7 +34,7 @@ const ITEM_HEIGHT = 44;
 export function CleanupView({ settings, updateSettings }: Props) {
   /** undefined = loading, null = no scan yet. */
   const [categories, setCategories] = useState<Category[] | null | undefined>(undefined);
-  const [tab, setTab] = useState<Level>("safe");
+  const [tab, setTab] = useState<Tab>("safe");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState<string[] | null>(null);
@@ -88,22 +92,22 @@ export function CleanupView({ settings, updateSettings }: Props) {
         <div role="tablist" className="flex gap-1">
           {TABS.map((t) => (
             <button
-              key={t.level}
+              key={t.key}
               type="button"
               role="tab"
-              aria-selected={tab === t.level}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 ${tab === t.level ? "bg-border font-medium" : "text-muted hover:text-text"}`}
+              aria-selected={tab === t.key}
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 ${tab === t.key ? "bg-border font-medium" : "text-muted hover:text-text"}`}
               onClick={() => {
-                setTab(t.level);
+                setTab(t.key);
                 setSelected(new Set());
               }}
             >
-              <SafetyDot level={t.level} />
+              {t.key !== "dev" && <SafetyDot level={t.key} />}
               {t.label}
-              {t.level !== "keep" && categories && (
+              {(t.key === "safe" || t.key === "review") && categories && (
                 <span className="text-[11px] text-muted">
                   {formatBytes(
-                    categories.filter((c) => c.level === t.level).reduce((s, c) => s + c.total, 0),
+                    categories.filter((c) => c.level === t.key).reduce((s, c) => s + c.total, 0),
                   )}
                 </span>
               )}
@@ -124,6 +128,8 @@ export function CleanupView({ settings, updateSettings }: Props) {
       <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
         {tab === "keep" ? (
           <KeepPanel settings={settings} updateSettings={updateSettings} />
+        ) : tab === "dev" ? (
+          <DevToolsPanel />
         ) : categories === undefined ? (
           <p className="p-4 text-muted" role="status">
             Finding things to clean…
@@ -158,7 +164,7 @@ export function CleanupView({ settings, updateSettings }: Props) {
         )}
       </div>
 
-      {tab !== "keep" && selected.size > 0 && (
+      {(tab === "safe" || tab === "review") && selected.size > 0 && (
         <div
           className="flex items-center gap-3 border-t border-border bg-surface px-4 py-2"
           role="region"

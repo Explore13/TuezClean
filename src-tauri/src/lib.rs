@@ -2,6 +2,7 @@
 
 mod actions;
 mod classifier;
+mod cleaners;
 mod commands;
 mod error;
 mod files;
@@ -81,6 +82,9 @@ pub fn run() {
             commands::alerts::snooze_alerts,
             commands::alerts::set_open_at_login,
             commands::alerts::send_test_alert,
+            commands::devtools::get_dev_cleanup,
+            commands::devtools::run_tool_cleaner,
+            commands::devtools::remove_ollama_model,
             commands::settings::get_settings,
             commands::settings::save_settings,
         ])

@@ -4,6 +4,7 @@
 pub mod alerts;
 pub mod app;
 pub mod cleanup;
+pub mod devtools;
 pub mod files;
 pub mod finder;
 pub mod index;

@@ -67,6 +67,9 @@ pub enum AppError {
 
     #[error("Could not change the login item: {0}")]
     LoginItem(String),
+
+    #[error("Cleanup tool failed: {0}")]
+    Cleaner(String),
 }
 
 impl AppError {
@@ -93,6 +96,7 @@ impl AppError {
             Self::Undo(_) => "undo",
             Self::Rules(_) => "rules",
             Self::LoginItem(_) => "login_item",
+            Self::Cleaner(_) => "cleaner",
         }
     }
 }

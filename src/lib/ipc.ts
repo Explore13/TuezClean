@@ -238,6 +238,45 @@ export interface BuildInfo {
   version: string;
 }
 
+export interface ToolStatus {
+  id: string;
+  title: string;
+  description: string;
+  command: string;
+  available: boolean;
+  unavailableReason: string | null;
+  size: number | null;
+}
+
+export interface DevPath {
+  path: string;
+  title: string;
+  note: string;
+  size: number;
+}
+
+export interface OllamaModel {
+  name: string;
+  sizeText: string;
+  size: number | null;
+  modified: string;
+}
+
+export interface DevCleanup {
+  tools: ToolStatus[];
+  paths: DevPath[];
+  ollama: { available: boolean; unavailableReason: string | null; models: OllamaModel[] };
+}
+
+export interface ToolRun {
+  id: string;
+  command: string;
+  success: boolean;
+  freed: number | null;
+  output: string;
+  simulated: boolean;
+}
+
 export type ScanFinished =
   { status: "completed" } | { status: "cancelled" } | { status: "failed"; message: string };
 
@@ -322,6 +361,9 @@ export const ipc = {
   snoozeAlerts: (days: number) => call<Settings>("snooze_alerts", { days }),
   setOpenAtLogin: (enabled: boolean) => call<Settings>("set_open_at_login", { enabled }),
   sendTestAlert: () => call<null>("send_test_alert"),
+  getDevCleanup: () => call<DevCleanup>("get_dev_cleanup"),
+  runToolCleaner: (id: string) => call<ToolRun>("run_tool_cleaner", { id }),
+  removeOllamaModel: (name: string) => call<ToolRun>("remove_ollama_model", { name }),
   getSuggestions: () => call<Category[] | null>("get_suggestions"),
   classifyPaths: (paths: string[]) => call<Record<string, Level>>("classify_paths", { paths }),
   prepareDelete: (paths: string[], permanent: boolean) =>
