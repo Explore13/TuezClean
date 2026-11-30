@@ -127,12 +127,93 @@ export type RecentsGroup = "none" | "day" | "kind" | "folder";
 export interface Settings {
   pinnedFolders: string[];
   showHidden: boolean;
+  protectedPaths: string[];
+  allowRealDeleteInDebug: boolean;
   recents: {
     sort: RecentsSort;
     descending: boolean;
     rangeDays: number;
     group: RecentsGroup;
   };
+}
+
+export type Level = "safe" | "review" | "keep";
+
+export interface Suggestion {
+  path: string;
+  name: string;
+  isDir: boolean;
+  size: number;
+  modified: number | null;
+  lastActivity: number | null;
+}
+
+export interface Category {
+  ruleId: string;
+  level: Level;
+  title: string;
+  reason: string;
+  restore: string;
+  items: Suggestion[];
+  total: number;
+}
+
+export interface Blocked {
+  protection: string;
+  path: string;
+  reason: string;
+}
+
+export interface PlanItem {
+  path: string;
+  name: string;
+  isDir: boolean;
+  size: number;
+  blocked: Blocked | null;
+}
+
+export interface DeletePlan {
+  id: number;
+  items: PlanItem[];
+  permanent: boolean;
+  totalSize: number;
+  allowedCount: number;
+  requiresTypedConfirmation: boolean;
+  dryRun: boolean;
+}
+
+export type Outcome = "trashed" | "deleted" | "simulated" | "skipped" | "failed";
+
+export interface ItemResult {
+  path: string;
+  outcome: Outcome;
+  size: number;
+  message: string | null;
+  actionId: number | null;
+}
+
+export interface DeleteResult {
+  results: ItemResult[];
+  freed: number;
+  dryRun: boolean;
+}
+
+export interface HistoryEntry {
+  id: number;
+  time: number;
+  method: "trash" | "permanent" | "command";
+  originalPath: string;
+  trashPath: string | null;
+  size: number;
+  undone: boolean;
+  detail: string | null;
+  canUndo: boolean;
+}
+
+export interface BuildInfo {
+  debug: boolean;
+  dryRun: boolean;
+  version: string;
 }
 
 export type ScanFinished =
@@ -214,6 +295,16 @@ export const ipc = {
   stopRecentsWatch: () => call<null>("stop_recents_watch"),
   getSettings: () => call<Settings>("get_settings"),
   saveSettings: (settings: Settings) => call<Settings>("save_settings", { settings }),
+  getBuildInfo: () => call<BuildInfo>("get_build_info"),
+  getSuggestions: () => call<Category[] | null>("get_suggestions"),
+  classifyPaths: (paths: string[]) => call<Record<string, Level>>("classify_paths", { paths }),
+  prepareDelete: (paths: string[], permanent: boolean) =>
+    call<DeletePlan>("prepare_delete", { paths, permanent }),
+  executeDelete: (planId: number, confirmation: string | null) =>
+    call<DeleteResult>("execute_delete", { planId, confirmation }),
+  getHistory: () => call<HistoryEntry[]>("get_history"),
+  undoAction: (id: number) => call<HistoryEntry>("undo_action", { id }),
+
   onRecentsChanged: (handler: () => void): Promise<UnlistenFn> =>
     listen("recents://changed", () => {
       handler();

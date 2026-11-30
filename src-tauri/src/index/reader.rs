@@ -293,6 +293,50 @@ impl IndexReader {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Folders whose name is one of `names` (exact, case-sensitive), largest first.
+    pub fn dirs_named(&self, names: &[&str], limit: u32) -> AppResult<Vec<EntryView>> {
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let placeholders = vec!["?"; names.len()].join(",");
+        let sql = format!(
+            "SELECT {ENTRY_COLUMNS} FROM entries WHERE is_dir = 1 AND name IN ({placeholders}) ORDER BY size DESC LIMIT {}",
+            limit.min(MAX_LIST_LIMIT)
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let params: Vec<&[u8]> = names.iter().map(|n| n.as_bytes()).collect();
+        let raws: Vec<RawEntry> = stmt
+            .query_map(rusqlite::params_from_iter(params), raw_from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        raws.into_iter()
+            .map(|raw| {
+                let path = self.display.display(&self.real_path(raw.id)?);
+                Ok(view(raw, path))
+            })
+            .collect()
+    }
+
+    /// Files of at least `min_size` bytes, largest first.
+    pub fn files_at_least(&self, min_size: i64, limit: u32) -> AppResult<Vec<EntryView>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {ENTRY_COLUMNS} FROM entries WHERE is_dir = 0 AND size >= ?1 ORDER BY size DESC LIMIT ?2"
+        ))?;
+        let raws: Vec<RawEntry> = stmt
+            .query_map(params![min_size, limit.min(MAX_LIST_LIMIT)], raw_from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        raws.into_iter()
+            .map(|raw| {
+                let path = self.display.display(&self.real_path(raw.id)?);
+                Ok(view(raw, path))
+            })
+            .collect()
+    }
+
+    /// Map a path the user sees to its Data-volume path for `find_by_path`.
+    pub fn data_path(&self, shown: &Path) -> Option<PathBuf> {
+        self.display.to_data_path(shown)
+    }
+
     /// Root-to-entry chain for breadcrumbs.
     pub fn ancestors(&self, id: i64) -> AppResult<Vec<Crumb>> {
         let mut crumbs = Vec::new();

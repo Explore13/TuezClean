@@ -1,19 +1,23 @@
-import { useState } from "react";
-import type { Settings } from "../lib/ipc";
+import { useEffect, useState } from "react";
+import { ipc, type BuildInfo, type Settings } from "../lib/ipc";
+import { CleanupView } from "../views/CleanupView";
 import { FilesView } from "../views/FilesView";
 import { FullDiskAccessView } from "../views/FullDiskAccessView";
+import { HistoryView } from "../views/HistoryView";
 import { OverviewView } from "../views/OverviewView";
 import { RecentsView } from "../views/RecentsView";
 import { Sidebar, type NavItem } from "./Sidebar";
 import { useFullDiskAccess } from "./useFullDiskAccess";
 import { useSettings } from "./useSettings";
 
-type Section = "recents" | "files" | "overview";
+type Section = "recents" | "files" | "overview" | "cleanup" | "history";
 
 const SECTIONS: readonly NavItem<Section>[] = [
   { key: "recents", label: "Recents" },
   { key: "files", label: "Files" },
   { key: "overview", label: "Overview" },
+  { key: "cleanup", label: "Clean up" },
+  { key: "history", label: "History" },
 ];
 
 interface ViewProps {
@@ -25,12 +29,22 @@ const VIEWS: Record<Section, (props: ViewProps) => React.JSX.Element> = {
   recents: RecentsView,
   files: FilesView,
   overview: OverviewView,
+  cleanup: CleanupView,
+  history: HistoryView,
 };
 
 export function App() {
   const { state, recheck } = useFullDiskAccess();
   const { settings, update, error: settingsError } = useSettings();
   const [section, setSection] = useState<Section>("recents");
+  const [build, setBuild] = useState<BuildInfo | null>(null);
+
+  useEffect(() => {
+    ipc
+      .getBuildInfo()
+      .then(setBuild)
+      .catch(() => undefined);
+  }, [settings?.allowRealDeleteInDebug]);
 
   if (state.phase === "loading") {
     return (
@@ -60,6 +74,14 @@ export function App() {
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <div data-tauri-drag-region className="h-7 shrink-0" />
+        {build?.dryRun && (
+          <p
+            role="note"
+            className="mx-3 mb-2 rounded-md border border-review/50 px-3 py-1 text-[12px] text-review"
+          >
+            Test build: deletes are simulated. Nothing is removed.
+          </p>
+        )}
         {settingsError !== null && (
           <p role="alert" className="mx-3 mb-2 text-keep">
             {settingsError}

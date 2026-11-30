@@ -1,11 +1,14 @@
 //! DiskPilot core.
 
+mod actions;
+mod classifier;
 mod commands;
 mod error;
 mod files;
 mod index;
 mod permissions;
 mod platform;
+mod safety;
 mod scan_job;
 mod scanner;
 mod settings;
@@ -66,6 +69,13 @@ pub fn run() {
             commands::files::get_recents,
             commands::files::start_recents_watch,
             commands::files::stop_recents_watch,
+            commands::cleanup::get_build_info,
+            commands::cleanup::get_suggestions,
+            commands::cleanup::classify_paths,
+            commands::cleanup::prepare_delete,
+            commands::cleanup::execute_delete,
+            commands::cleanup::get_history,
+            commands::cleanup::undo_action,
             commands::settings::get_settings,
             commands::settings::save_settings,
         ])

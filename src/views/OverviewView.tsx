@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useScan, type ScanController } from "../app/useScan";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { Button } from "../components/Button";
+import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
 import { EntryList } from "../components/EntryList";
 import { Treemap, type TreemapNode } from "../components/Treemap";
 import { UsageBar } from "../components/UsageBar";
@@ -39,6 +40,9 @@ export function OverviewView() {
   const [largest, setLargest] = useState<EntryView[] | null>(null);
   const [tab, setTab] = useState<Tab>("contents");
   const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string[] | null>(null);
+  /** Paths removed since the last scan; hidden locally until the next scan. */
+  const [removed, setRemoved] = useState<Set<string>>(new Set());
 
   const reportError = useCallback((err: unknown) => {
     setError(toIpcError(err).message);
@@ -52,6 +56,7 @@ export function OverviewView() {
         setFolderId(s?.rootId ?? null);
         setFolder(null);
         setLargest(null);
+        setRemoved(new Set());
       })
       .catch(reportError);
     ipc.getVolumeUsage().then(setUsage).catch(reportError);
@@ -111,7 +116,22 @@ export function OverviewView() {
     [reportError],
   );
 
-  const mapNodes = useMemo(() => (folder ? buildMapNodes(folder) : []), [folder]);
+  const visibleFolder = useMemo(
+    () =>
+      folder ? { ...folder, children: folder.children.filter((c) => !removed.has(c.path)) } : null,
+    [folder, removed],
+  );
+  const visibleLargest = useMemo(
+    () => largest?.filter((f) => !removed.has(f.path)) ?? null,
+    [largest, removed],
+  );
+  const mapNodes = useMemo(
+    () => (visibleFolder ? buildMapNodes(visibleFolder) : []),
+    [visibleFolder],
+  );
+  const trash = useCallback((entry: EntryView) => {
+    setDeleting([entry.path]);
+  }, []);
 
   return (
     <main className="flex h-full min-h-0 flex-col gap-4 overflow-hidden p-6 pt-2">
@@ -152,7 +172,13 @@ export function OverviewView() {
         </section>
       )}
 
-      {summary && folder && (
+      {removed.size > 0 && (
+        <p role="status" className="text-muted">
+          Removed items are hidden. Rescan to update folder totals.
+        </p>
+      )}
+
+      {summary && folder && visibleFolder && (
         <>
           <Breadcrumbs crumbs={folder.crumbs} onSelect={openFolder} />
           <Treemap
@@ -189,28 +215,45 @@ export function OverviewView() {
               {tab === "contents" ? (
                 <EntryList
                   label="Folder contents"
-                  entries={folder.children}
+                  entries={visibleFolder.children}
                   shareOf={folder.entry.size}
                   onOpen={(e) => {
                     openFolder(e.id);
                   }}
                   onReveal={reveal}
+                  onTrash={trash}
                   emptyText="This folder is empty."
                 />
-              ) : largest === null ? (
+              ) : visibleLargest === null ? (
                 <p className="p-4 text-muted">Loading…</p>
               ) : (
                 <EntryList
                   label="Largest files"
-                  entries={largest}
+                  entries={visibleLargest}
                   shareOf={summary.totalSize}
                   onReveal={reveal}
+                  onTrash={trash}
                   emptyText="No files found."
                 />
               )}
             </div>
           </section>
         </>
+      )}
+      {deleting && (
+        <ConfirmDeleteFlow
+          paths={deleting}
+          onClose={(result) => {
+            setDeleting(null);
+            if (!result) return;
+            const gone = result.results
+              .filter((r) => r.outcome === "trashed" || r.outcome === "deleted")
+              .map((r) => r.path);
+            if (gone.length > 0) {
+              setRemoved((s) => new Set([...s, ...gone]));
+            }
+          }}
+        />
       )}
     </main>
   );

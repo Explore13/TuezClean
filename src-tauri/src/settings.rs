@@ -61,6 +61,10 @@ pub struct Settings {
     pub pinned_folders: Vec<String>,
     pub show_hidden: bool,
     pub recents: RecentsPrefs,
+    /// Extra folders the user never wants touched (added to the built-in protections).
+    pub protected_paths: Vec<String>,
+    /// Test builds only: perform real deletes instead of simulating them.
+    pub allow_real_delete_in_debug: bool,
 }
 
 impl Settings {
@@ -78,6 +82,20 @@ impl Settings {
             return Err(AppError::InvalidSettings(format!(
                 "pinned folder {bad} is not a full path"
             )));
+        }
+        if let Some(bad) = self
+            .protected_paths
+            .iter()
+            .find(|p| !Path::new(p).is_absolute())
+        {
+            return Err(AppError::InvalidSettings(format!(
+                "protected folder {bad} is not a full path"
+            )));
+        }
+        if self.protected_paths.len() > 500 {
+            return Err(AppError::InvalidSettings(
+                "at most 500 protected folders".into(),
+            ));
         }
         if !(1..=366).contains(&self.recents.range_days) {
             return Err(AppError::InvalidSettings(

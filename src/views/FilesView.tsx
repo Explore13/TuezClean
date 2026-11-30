@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
 import { FileTable, type ColumnKey } from "../components/FileTable";
 import { PathBar } from "../components/PathBar";
 import { isBrowsable, rowFromEntry, sortRows, type FileRow, type SortKey } from "../lib/fileRows";
 import { formatCount } from "../lib/format";
-import { ipc, toIpcError, type DirListing, type Location, type Settings } from "../lib/ipc";
+import {
+  ipc,
+  toIpcError,
+  type DirListing,
+  type Level,
+  type Location,
+  type Settings,
+} from "../lib/ipc";
 
 const COLUMNS: readonly ColumnKey[] = ["size", "modified", "created", "lastOpened", "kind"];
 
@@ -21,6 +29,8 @@ export function FilesView({ settings, updateSettings }: Props) {
   });
   const [listing, setListing] = useState<DirListing | null>(null);
   const [lastOpened, setLastOpened] = useState<Record<string, number>>({});
+  const [levels, setLevels] = useState<Record<string, Level>>({});
+  const [deleting, setDeleting] = useState<string[] | null>(null);
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({
     key: "name",
@@ -62,6 +72,12 @@ export function FilesView({ settings, updateSettings }: Props) {
             .getLastOpened(paths)
             .then((dates) => {
               if (!stale) setLastOpened(dates);
+            })
+            .catch(() => undefined);
+          ipc
+            .classifyPaths(paths)
+            .then((lv) => {
+              if (!stale) setLevels(lv);
             })
             .catch(() => undefined);
         })
@@ -290,9 +306,22 @@ export function FilesView({ settings, updateSettings }: Props) {
             onQuickLook={(r) => {
               ipc.quickLook(r.path).catch(report);
             }}
+            onTrash={(r) => {
+              setDeleting([r.path]);
+            }}
+            levels={levels}
           />
         </div>
       </section>
+      {deleting && (
+        <ConfirmDeleteFlow
+          paths={deleting}
+          onClose={(result) => {
+            setDeleting(null);
+            if (result && currentPath !== null) load(currentPath);
+          }}
+        />
+      )}
     </main>
   );
 }

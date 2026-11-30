@@ -55,6 +55,15 @@ pub enum AppError {
 
     #[error("Invalid settings: {0}")]
     InvalidSettings(String),
+
+    #[error("Delete failed: {0}")]
+    Delete(String),
+
+    #[error("Could not put it back: {0}")]
+    Undo(String),
+
+    #[error("Cleanup rules are invalid: {0}")]
+    Rules(String),
 }
 
 impl AppError {
@@ -77,6 +86,9 @@ impl AppError {
             Self::Open(_) => "open",
             Self::Watch(_) => "watch",
             Self::InvalidSettings(_) => "invalid_settings",
+            Self::Delete(_) => "delete",
+            Self::Undo(_) => "undo",
+            Self::Rules(_) => "rules",
         }
     }
 }

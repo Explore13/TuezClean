@@ -1,0 +1,82 @@
+[
+  {
+    "id": "build-cache",
+    "level": "safe",
+    "title": "Build caches",
+    "match": { "folderNames": [".turbo", ".next", ".nuxt", ".svelte-kit", ".parcel-cache", "__pycache__"] },
+    "reason": "Rebuilt automatically the next time the project builds.",
+    "restore": "Run the project's build or dev command again (the first build is slower)."
+  },
+  {
+    "id": "xcode-derived-data",
+    "level": "safe",
+    "title": "Xcode build data",
+    "match": { "paths": ["~/Library/Developer/Xcode/DerivedData"] },
+    "reason": "Xcode rebuilds this when you build a project.",
+    "restore": "Build the project in Xcode again."
+  },
+  {
+    "id": "app-caches",
+    "level": "safe",
+    "title": "App caches",
+    "match": { "childrenOf": ["~/Library/Caches"] },
+    "reason": "Apps recreate their caches when needed. Some may feel slower the first time.",
+    "restore": "Nothing to do; the app rebuilds it."
+  },
+  {
+    "id": "project-gradle",
+    "level": "safe",
+    "title": "Gradle project caches",
+    "match": { "folderNames": [".gradle"], "insideProject": true },
+    "reason": "Gradle recreates this folder on the next build.",
+    "restore": "Run the Gradle build again."
+  },
+  {
+    "id": "node-modules-inactive",
+    "level": "review",
+    "title": "node_modules of inactive projects",
+    "match": { "folderNames": ["node_modules"], "projectInactiveDays": 30 },
+    "reason": "The project has not changed for a while. Packages can be reinstalled any time.",
+    "restore": "Run npm install, pnpm install, or yarn in the project."
+  },
+  {
+    "id": "python-env-inactive",
+    "level": "review",
+    "title": "Python environments of inactive projects",
+    "match": { "folderNames": [".venv", "venv"], "projectInactiveDays": 30 },
+    "reason": "The project has not changed for a while. The environment can be recreated.",
+    "restore": "Recreate it (python -m venv .venv) and reinstall requirements."
+  },
+  {
+    "id": "pods-inactive",
+    "level": "review",
+    "title": "CocoaPods of inactive projects",
+    "match": { "folderNames": ["Pods"], "projectInactiveDays": 30 },
+    "reason": "The project has not changed for a while. Pods can be reinstalled.",
+    "restore": "Run pod install in the project."
+  },
+  {
+    "id": "installers",
+    "level": "review",
+    "title": "Installers in Downloads",
+    "match": { "childrenOf": ["~/Downloads"], "extensions": ["dmg", "pkg", "mpkg", "iso"] },
+    "reason": "Installers are usually not needed after the app is installed.",
+    "restore": "Download the installer again from the vendor if needed."
+  },
+  {
+    "id": "old-downloads",
+    "level": "review",
+    "title": "Old downloads",
+    "match": { "childrenOf": ["~/Downloads"], "olderThanDays": 90 },
+    "reason": "Not changed in over 90 days.",
+    "restore": "Put it back from the Trash, or download it again."
+  },
+  {
+    "id": "large-old-files",
+    "level": "review",
+    "title": "Large files not used in 6 months",
+    "match": { "filesAtLeastBytes": 1000000000, "olderThanDays": 180 },
+    "reason": "Over 1 GB and not changed for 6 months.",
+    "restore": "Put it back from the Trash within 30 days, or restore from a backup."
+  }
+]

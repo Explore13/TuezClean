@@ -13,5 +13,7 @@ pub fn get_settings(state: State<'_, Arc<AppState>>) -> Settings {
 
 #[tauri::command]
 pub fn save_settings(state: State<'_, Arc<AppState>>, settings: Settings) -> AppResult<Settings> {
-    state.settings.save(settings)
+    let saved = state.settings.save(settings)?;
+    state.refresh_protections();
+    Ok(saved)
 }

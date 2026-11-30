@@ -9,11 +9,16 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime};
 
+use crate::actions::delete::DeleteService;
+use crate::actions::log::ActionLog;
+use crate::actions::trash::SystemTrash;
+use crate::classifier::{self, Rule};
 use crate::error::{AppError, AppResult};
 use crate::files::browse::FolderSizes;
 use crate::files::watch::HomeWatch;
 use crate::index::{ChildStat, INDEX_FILE, IndexReader};
 use crate::platform::firmlinks::{DATA_VOLUME, DisplayPaths};
+use crate::safety::{Guard, SystemProbe};
 use crate::scan_job::{self, ScanOutcome};
 use crate::scanner::{ProgressSnapshot, ScanProgress};
 use crate::settings::SettingsStore;
@@ -41,6 +46,8 @@ pub struct ScanState {
 pub struct AppState {
     pub home: PathBuf,
     pub settings: SettingsStore,
+    pub delete: DeleteService,
+    pub rules: Vec<Rule>,
     /// Active Recents watcher while the Recents screen is open.
     pub recents_watch: Mutex<Option<HomeWatch>>,
     index_path: PathBuf,
@@ -63,9 +70,31 @@ impl AppState {
         } else {
             (PathBuf::from("/"), DisplayPaths::identity())
         };
+        let settings = SettingsStore::load(data_dir);
+        let own = own_locations(data_dir);
+        let user_protected = settings
+            .get()
+            .protected_paths
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+        let guard = Guard::new(
+            &home,
+            display.clone(),
+            own,
+            user_protected,
+            Box::new(SystemProbe),
+        );
+        let delete = DeleteService::new(
+            guard,
+            Box::new(SystemTrash),
+            ActionLog::load(data_dir, unix_now()),
+        );
         Ok(Self {
             home,
-            settings: SettingsStore::load(data_dir),
+            settings,
+            delete,
+            rules: classifier::load_rules()?,
             recents_watch: Mutex::new(None),
             index_path: data_dir.join(INDEX_FILE),
             scan_root,
@@ -97,6 +126,27 @@ impl AppState {
     /// Like `with_index` but an error when no scan exists (for queries on specific entries).
     pub fn require_index<T>(&self, f: impl FnOnce(&IndexReader) -> AppResult<T>) -> AppResult<T> {
         self.with_index(f)?.ok_or(AppError::NoIndex)
+    }
+
+    /// Deletes are simulated in test builds unless explicitly allowed in settings.
+    pub fn dry_run(&self) -> bool {
+        cfg!(debug_assertions) && !self.settings.get().allow_real_delete_in_debug
+    }
+
+    /// Apply new user-protected paths to the guard.
+    pub fn refresh_protections(&self) {
+        let paths = self
+            .settings
+            .get()
+            .protected_paths
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+        self.delete
+            .guard
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .set_user_protected(paths);
     }
 
     /// Folder sizes from the index for a folder the user is browsing (shown path).
@@ -208,4 +258,24 @@ impl FolderSizes for IndexFolderSizes<'_> {
             }
         }
     }
+}
+
+/// DiskPilot's own locations, which the guard protects: its data folder and its app bundle.
+fn own_locations(data_dir: &Path) -> Vec<PathBuf> {
+    let mut own = vec![data_dir.to_path_buf()];
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(bundle) = exe
+            .ancestors()
+            .find(|p| p.extension().is_some_and(|e| e == "app"))
+    {
+        own.push(bundle.to_path_buf());
+    }
+    own
+}
+
+pub fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
 }

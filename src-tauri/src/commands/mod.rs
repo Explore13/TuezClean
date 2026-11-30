@@ -2,6 +2,7 @@
 //! No business logic lives here.
 
 pub mod app;
+pub mod cleanup;
 pub mod files;
 pub mod finder;
 pub mod index;

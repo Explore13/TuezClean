@@ -51,6 +51,7 @@ const ipcMock = vi.hoisted(() => ({
   revealPath: vi.fn<(p: string) => Promise<null>>(),
   openInTerminal: vi.fn<(p: string) => Promise<null>>(),
   quickLook: vi.fn<(p: string) => Promise<null>>(),
+  classifyPaths: vi.fn<(paths: string[]) => Promise<Record<string, "safe" | "review" | "keep">>>(),
 }));
 
 vi.mock("../lib/ipc", async (importOriginal) => {
@@ -61,6 +62,8 @@ vi.mock("../lib/ipc", async (importOriginal) => {
 const SETTINGS: Settings = {
   pinnedFolders: [],
   showHidden: false,
+  protectedPaths: [],
+  allowRealDeleteInDebug: false,
   recents: { sort: "last_opened", descending: true, rangeDays: 7, group: "none" },
 };
 
@@ -69,6 +72,7 @@ beforeEach(() => {
   changed = undefined;
   ipcMock.getRecents.mockResolvedValue({ items: ITEMS, total: 3, truncated: false });
   ipcMock.getLocations.mockResolvedValue([{ label: "Home", path: HOME }]);
+  ipcMock.classifyPaths.mockResolvedValue({ [`${HOME}/Downloads/Setup.dmg`]: "review" });
   ipcMock.startRecentsWatch.mockResolvedValue(null);
   ipcMock.stopRecentsWatch.mockResolvedValue(null);
   ipcMock.onRecentsChanged.mockImplementation((h) => {

@@ -13,6 +13,7 @@ interface Props {
   shareOf: number;
   onOpen?: (entry: EntryView) => void;
   onReveal: (entry: EntryView) => void;
+  onTrash: (entry: EntryView) => void;
   emptyText: string;
   label: string;
 }
@@ -21,7 +22,15 @@ interface Props {
  * Virtualized list of files and folders: icon, name, full path, size, share, actions.
  * Only visible rows are rendered, so 100k entries stay smooth.
  */
-export function EntryList({ entries, shareOf, onOpen, onReveal, emptyText, label }: Props) {
+export function EntryList({
+  entries,
+  shareOf,
+  onOpen,
+  onReveal,
+  onTrash,
+  emptyText,
+  label,
+}: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   // eslint-disable-next-line react-hooks/incompatible-library -- only affects React Compiler, which this project does not use.
@@ -127,6 +136,16 @@ export function EntryList({ entries, shareOf, onOpen, onReveal, emptyText, label
                   aria-label={`Copy path of ${entry.name}`}
                 >
                   {copiedId === entry.id ? "Copied" : "Copy path"}
+                </button>
+                <button
+                  type="button"
+                  className="rounded px-2 py-0.5 text-[12px] text-muted hover:bg-border hover:text-keep"
+                  onClick={() => {
+                    onTrash(entry);
+                  }}
+                  aria-label={`Move ${entry.name} to Trash`}
+                >
+                  Trash
                 </button>
               </div>
             </div>

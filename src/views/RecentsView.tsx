@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
 import { FileTable, type ColumnKey } from "../components/FileTable";
 import {
   KIND_LABELS,
@@ -13,6 +14,7 @@ import {
   ipc,
   toIpcError,
   type FileKind,
+  type Level,
   type RecentsGroup,
   type RecentsResult,
   type RecentsSort,
@@ -74,6 +76,8 @@ export function RecentsView({ settings, updateSettings }: Props) {
   const [kind, setKind] = useState<FileKind | "all">("all");
   const [location, setLocation] = useState("all");
   const [loading, setLoading] = useState(false);
+  const [levels, setLevels] = useState<Record<string, Level>>({});
+  const [deleting, setDeleting] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const prefs = settings.recents;
 
@@ -88,6 +92,10 @@ export function RecentsView({ settings, updateSettings }: Props) {
         .then((r) => {
           setResult(r);
           setError(null);
+          ipc
+            .classifyPaths(r.items.map((i) => i.path))
+            .then(setLevels)
+            .catch(() => undefined);
         })
         .catch(report),
     [prefs.rangeDays, settings.showHidden, report],
@@ -301,9 +309,22 @@ export function RecentsView({ settings, updateSettings }: Props) {
             onQuickLook={(r) => {
               ipc.quickLook(r.path).catch(report);
             }}
+            onTrash={(r) => {
+              setDeleting([r.path]);
+            }}
+            levels={levels}
           />
         )}
       </div>
+      {deleting && (
+        <ConfirmDeleteFlow
+          paths={deleting}
+          onClose={(result) => {
+            setDeleting(null);
+            if (result) void load();
+          }}
+        />
+      )}
     </main>
   );
 }

@@ -58,6 +58,7 @@ const ipcMock = vi.hoisted(() => ({
   revealPath: vi.fn<(p: string) => Promise<null>>(),
   openInTerminal: vi.fn<(p: string) => Promise<null>>(),
   quickLook: vi.fn<(p: string) => Promise<null>>(),
+  classifyPaths: vi.fn<(paths: string[]) => Promise<Record<string, "safe" | "review" | "keep">>>(),
 }));
 
 vi.mock("../lib/ipc", async (importOriginal) => {
@@ -68,6 +69,8 @@ vi.mock("../lib/ipc", async (importOriginal) => {
 const SETTINGS: Settings = {
   pinnedFolders: [],
   showHidden: false,
+  protectedPaths: [],
+  allowRealDeleteInDebug: false,
   recents: { sort: "last_opened", descending: true, rangeDays: 7, group: "none" },
 };
 
@@ -84,6 +87,7 @@ beforeEach(() => {
       : Promise.reject(new IpcError("path_missing", `${path} no longer exists.`));
   });
   ipcMock.getLastOpened.mockResolvedValue({ [`${HOME}/report.pdf`]: 1_800_000_500 });
+  ipcMock.classifyPaths.mockResolvedValue({ [`${HOME}/Documents`]: "keep" });
   for (const fn of [
     ipcMock.openPath,
     ipcMock.revealPath,
@@ -271,6 +275,19 @@ describe("FilesView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Terminal report.pdf" }));
     expect(ipcMock.revealPath).toHaveBeenCalledWith(`${HOME}/report.pdf`);
     expect(ipcMock.openInTerminal).toHaveBeenCalledWith(`${HOME}/report.pdf`);
+  });
+});
+
+describe("safety dots", () => {
+  it("marks protected items", async () => {
+    renderView();
+    const rows = await options();
+    const docs = rows.find((r) => r.textContent.includes("Documents"));
+    expect(docs).toBeDefined();
+    if (docs)
+      expect(
+        await within(docs).findByRole("img", { name: "Protected — keep" }),
+      ).toBeInTheDocument();
   });
 });
 

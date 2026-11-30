@@ -9,7 +9,9 @@ import {
   type SortKey,
 } from "../lib/fileRows";
 import { formatBytes, formatDate } from "../lib/format";
+import type { Level } from "../lib/ipc";
 import { FileIcon, FolderIcon } from "./Icons";
+import { SafetyDot } from "./SafetyDot";
 
 export type ColumnKey = Exclude<SortKey, "name">;
 
@@ -40,9 +42,13 @@ export interface FileTableActions {
   onReveal: (row: FileRow) => void;
   onTerminal: (row: FileRow) => void;
   onQuickLook: (row: FileRow) => void;
+  /** Starts the review → confirm delete flow. */
+  onTrash: (row: FileRow) => void;
 }
 
 interface Props extends FileTableActions {
+  /** Safety level per path (🟢🟡🔴 dot). */
+  levels: Record<string, Level>;
   label: string;
   groups: RowGroup[];
   columns: readonly ColumnKey[];
@@ -72,6 +78,8 @@ export function FileTable({
   onReveal,
   onTerminal,
   onQuickLook,
+  onTrash,
+  levels,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -157,6 +165,12 @@ export function FileTable({
     if (event.key === " " && row) {
       event.preventDefault();
       onQuickLook(row);
+      return;
+    }
+    // ⌘⌫ — Move to Trash, as in Finder (still goes through review and confirm).
+    if (event.metaKey && event.key === "Backspace" && row) {
+      event.preventDefault();
+      onTrash(row);
       return;
     }
     if (event.metaKey && event.shiftKey && event.key.toLowerCase() === "c" && row) {
@@ -252,6 +266,7 @@ export function FileTable({
                     onOpen(row);
                   }}
                 >
+                  <SafetyDot level={levels[row.path]} />
                   {isBrowsable(row) ? (
                     <FolderIcon className="shrink-0 text-accent" />
                   ) : (
@@ -316,6 +331,13 @@ export function FileTable({
                       name={row.name}
                       onClick={() => {
                         onQuickLook(row);
+                      }}
+                    />
+                    <RowAction
+                      label="Move to Trash"
+                      name={row.name}
+                      onClick={() => {
+                        onTrash(row);
                       }}
                     />
                   </span>

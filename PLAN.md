@@ -299,7 +299,7 @@ Last scan 2 min ago                     [Open DiskPilot]
 | **3. Classifier + delete** | JSON rules, 🟢🟡🔴, item/selection/category delete to Trash, double-confirm modals, protection alerts, action log + undo | Finds the 151 GB `.turbo` caches as 🟢; every delete passes both modals; protected items blocked with alert |
 | **4. Alerts & reminders** | Free-space monitor, < 20% alert, weekly digest, login item | Alert fires when threshold crossed; idle RAM < 120 MB |
 | **5. Dev-tool cleaners** | npm/pnpm/yarn/gradle/Docker/Xcode/simulators/Android AVD/Ollama | Each cleaner shows command + space freed |
-| **6. Google Drive** | Mode A only: local folder, name+size, no download, no sign-in. `DriveSource` protocol ready for Mode B | Flags a known duplicate without downloading any placeholder |
+| **6. Google Drive + duplicates** | Mode A only: local folder, name+size, no download, no sign-in. `DriveSource` protocol ready for Mode B. Also local duplicate files (same size + byte-identical), moved here from phase 3 because it shares the byte comparison | Flags a known duplicate without downloading any placeholder |
 | **7. Find & organize** | Global search, filters, organize suggestions with dry-run | Can find any file incl. hidden ones; moves are undoable |
 | **8. Smart extras** | Ollama explainer, "stale project" detection, trends graph | Unknown folder gets a sensible one-line explanation |
 | **9. Google sign-in (later, on request)** | Mode B: optional read-only OAuth + MD5 exact matching | Exact matches, zero false positives on test set |
