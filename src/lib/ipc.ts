@@ -450,7 +450,8 @@ export const ipc = {
   setOpenAtLogin: (enabled: boolean) => call<Settings>("set_open_at_login", { enabled }),
   sendTestAlert: () => call<null>("send_test_alert"),
   getDevCleanup: () => call<DevCleanup>("get_dev_cleanup"),
-  findDuplicates: () => call<DuplicatesReport | null>("find_duplicates"),
+  findDuplicates: (refresh = false) =>
+    call<DuplicatesReport | null>("find_duplicates", { refresh }),
   searchFiles: (request: SearchRequest) =>
     call<SearchHit[] | null>("search_files", { request: { ...request, limit: 0 } }),
   getOrganizePlan: () => call<OrganizePlan>("get_organize_plan"),
@@ -460,7 +461,8 @@ export const ipc = {
   getOllamaModels: () => call<DevCleanup["ollama"]>("get_ollama_models"),
   applyMoves: (moves: { from: string; to: string }[]) =>
     call<MoveResult[]>("apply_moves", { moves }),
-  findDriveMatches: () => call<DriveReport | null>("find_drive_matches"),
+  findDriveMatches: (refresh = false) =>
+    call<DriveReport | null>("find_drive_matches", { refresh }),
   runToolCleaner: (id: string) => call<ToolRun>("run_tool_cleaner", { id }),
   removeOllamaModel: (name: string) => call<ToolRun>("remove_ollama_model", { name }),
   getSuggestions: () => call<Category[] | null>("get_suggestions"),

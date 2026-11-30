@@ -3,7 +3,7 @@
 use super::drive::{Confidence, DriveFile, DriveSource, LocalFolderSource, match_drive};
 use super::*;
 use crate::platform::firmlinks::DisplayPaths;
-use crate::safety::RuntimeProbe;
+use crate::safety::{Guard, RuntimeProbe};
 use crate::scan_job::run_scan;
 use crate::scanner::ScanProgress;
 use std::path::PathBuf;
@@ -76,7 +76,13 @@ fn finds_byte_identical_copies_only() {
         write(&h.join("Desktop/other.jpg"), &bytes(2_000_000, 2)); // same size, different bytes
         write(&h.join("Downloads/small.txt"), &bytes(10, 1)); // below minimum
     });
-    let report = find(&e.index, &e.guard, &e.home, u64::MAX).unwrap();
+    let report = find(
+        &e.index,
+        &|p| e.guard.check_static(p).is_err(),
+        &e.home,
+        u64::MAX,
+    )
+    .unwrap();
     assert!(!report.partial);
     assert_eq!(report.groups.len(), 1);
     let g = &report.groups[0];
@@ -93,10 +99,15 @@ fn hard_links_are_not_duplicates() {
         std::fs::hard_link(h.join("Downloads/a.bin"), h.join("Documents/a-link.bin")).unwrap();
     });
     assert!(
-        find(&e.index, &e.guard, &e.home, u64::MAX)
-            .unwrap()
-            .groups
-            .is_empty()
+        find(
+            &e.index,
+            &|p| e.guard.check_static(p).is_err(),
+            &e.home,
+            u64::MAX
+        )
+        .unwrap()
+        .groups
+        .is_empty()
     );
 }
 
@@ -108,7 +119,13 @@ fn protected_copies_are_shown_but_not_counted_as_removable() {
         write(&h.join("Code/app/assets/logo.psd"), &data);
         write(&h.join("Downloads/logo.psd"), &data);
     });
-    let report = find(&e.index, &e.guard, &e.home, u64::MAX).unwrap();
+    let report = find(
+        &e.index,
+        &|p| e.guard.check_static(p).is_err(),
+        &e.home,
+        u64::MAX,
+    )
+    .unwrap();
     let g = &report.groups[0];
     assert_eq!(g.files.iter().filter(|f| f.protected).count(), 1);
     // The project copy stays; the Downloads copy can go.
@@ -122,7 +139,7 @@ fn stops_at_the_read_budget() {
         write(&h.join("a/x.bin"), &data);
         write(&h.join("b/x.bin"), &data);
     });
-    let report = find(&e.index, &e.guard, &e.home, 1).unwrap();
+    let report = find(&e.index, &|p| e.guard.check_static(p).is_err(), &e.home, 1).unwrap();
     assert!(report.partial);
 }
 
@@ -158,7 +175,13 @@ fn drive_exact_match_when_both_copies_are_on_disk() {
     });
     let source =
         LocalFolderSource::with_roots(vec![e.home.join("Library/CloudStorage/GoogleDrive-me")]);
-    let report = match_drive(&e.index, &source, &e.guard, u64::MAX).unwrap();
+    let report = match_drive(
+        &e.index,
+        &source,
+        &|p| e.guard.check_static(p).is_err(),
+        u64::MAX,
+    )
+    .unwrap();
     assert_eq!(report.drive_files, 2);
     assert_eq!(report.matches.len(), 1);
     let m = &report.matches[0];
@@ -205,7 +228,13 @@ fn drive_likely_and_possible_matches_without_reading_placeholders() {
             },
         ],
     };
-    let report = match_drive(&e.index, &drive, &e.guard, u64::MAX).unwrap();
+    let report = match_drive(
+        &e.index,
+        &drive,
+        &|p| e.guard.check_static(p).is_err(),
+        u64::MAX,
+    )
+    .unwrap();
     let find_m = |suffix: &str| {
         report
             .matches
@@ -237,7 +266,13 @@ fn lists_large_downloaded_drive_files() {
     });
     let source =
         LocalFolderSource::with_roots(vec![e.home.join("Library/CloudStorage/GoogleDrive-me")]);
-    let report = match_drive(&e.index, &source, &e.guard, u64::MAX).unwrap();
+    let report = match_drive(
+        &e.index,
+        &source,
+        &|p| e.guard.check_static(p).is_err(),
+        u64::MAX,
+    )
+    .unwrap();
     assert_eq!(report.downloaded.len(), 1);
     assert!(report.downloaded[0].path.ends_with("big.zip"));
 }
@@ -246,7 +281,13 @@ fn lists_large_downloaded_drive_files() {
 fn no_drive_folder_means_empty_report() {
     let e = env(|h| write(&h.join("Documents/a.pdf"), &bytes(200_000, 1)));
     let source = LocalFolderSource::discover(&e.home);
-    let report = match_drive(&e.index, &source, &e.guard, u64::MAX).unwrap();
+    let report = match_drive(
+        &e.index,
+        &source,
+        &|p| e.guard.check_static(p).is_err(),
+        u64::MAX,
+    )
+    .unwrap();
     assert!(report.accounts.is_empty());
     assert!(report.matches.is_empty());
 }
@@ -261,7 +302,13 @@ fn cloud_copies_are_labelled_and_protected() {
             &data,
         );
     });
-    let report = find(&e.index, &e.guard, &e.home, u64::MAX).unwrap();
+    let report = find(
+        &e.index,
+        &|p| e.guard.check_static(p).is_err(),
+        &e.home,
+        u64::MAX,
+    )
+    .unwrap();
     let g = &report.groups[0];
     let drive = g
         .files

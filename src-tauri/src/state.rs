@@ -55,6 +55,9 @@ pub struct AppState {
     pub big_file_watch: Mutex<Option<notify::RecommendedWatcher>>,
     /// Set once the monitor starts; used to request immediate checks.
     pub monitor: Mutex<Option<MonitorHandle>>,
+    /// Last duplicate / Drive results, keyed by the scan they came from.
+    pub duplicates_cache: Mutex<Option<(i64, crate::duplicates::DuplicatesReport)>>,
+    pub drive_cache: Mutex<Option<(i64, crate::duplicates::drive::DriveReport)>>,
     index_path: PathBuf,
     scan_root: PathBuf,
     display: DisplayPaths,
@@ -103,6 +106,8 @@ impl AppState {
             recents_watch: Mutex::new(None),
             big_file_watch: Mutex::new(None),
             monitor: Mutex::new(None),
+            duplicates_cache: Mutex::new(None),
+            drive_cache: Mutex::new(None),
             index_path: data_dir.join(INDEX_FILE),
             scan_root,
             display,
@@ -128,6 +133,22 @@ impl AppState {
             Some(reader) => f(reader).map(Some),
             None => Ok(None),
         }
+    }
+
+    /// A separate connection for long jobs (duplicates, Drive), so other screens never wait
+    /// behind them. `Ok(None)` when no scan exists yet.
+    pub fn fresh_index(&self) -> AppResult<Option<IndexReader>> {
+        IndexReader::open(&self.index_path, self.display.clone())
+    }
+
+    /// True if the guard's path rules protect `path` (lock held only for this call).
+    pub fn is_protected(&self, path: &Path) -> bool {
+        self.delete
+            .guard
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .check_static(path)
+            .is_err()
     }
 
     /// Like `with_index` but an error when no scan exists (for queries on specific entries).

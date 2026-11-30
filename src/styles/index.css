@@ -21,15 +21,15 @@
   --dp-focus: #2b6cb0;
   /* Chart line: validated with the dataviz palette checker (light surface). */
   --dp-chart: #2b6cb0;
-  /* Disk map categories: dataviz categorical palette, validated on these surfaces. */
-  --dp-series-1: #2a78d6;
-  --dp-series-2: #eb6834;
-  --dp-series-3: #1baf7a;
-  --dp-series-4: #eda100;
-  --dp-series-5: #e87ba4;
-  --dp-series-6: #008300;
-  --dp-series-7: #6250d6;
-  --dp-series-8: #e34948;
+  /* Disk map: one blue, largest item strongest (dataviz blue ramp, steps 650→300). */
+  --dp-map-1: #104281;
+  --dp-map-2: #184f95;
+  --dp-map-3: #1c5cab;
+  --dp-map-4: #256abf;
+  --dp-map-5: #2a78d6;
+  --dp-map-6: #3987e5;
+  --dp-map-7: #5598e7;
+  --dp-map-8: #6da7ec;
   color-scheme: light dark;
 }
 
@@ -50,14 +50,15 @@
     --dp-focus: #74abe8;
     /* Validated for the dark surface (lightness band 0.48–0.67). */
     --dp-chart: #4a8bd6;
-    --dp-series-1: #3987e5;
-    --dp-series-2: #d95926;
-    --dp-series-3: #199e70;
-    --dp-series-4: #c98500;
-    --dp-series-5: #d55181;
-    --dp-series-6: #008300;
-    --dp-series-7: #9085e9;
-    --dp-series-8: #e66767;
+    /* Dark: brighter = larger (steps 250→600; none darker than 600 for contrast). */
+    --dp-map-1: #86b6ef;
+    --dp-map-2: #6da7ec;
+    --dp-map-3: #5598e7;
+    --dp-map-4: #3987e5;
+    --dp-map-5: #2a78d6;
+    --dp-map-6: #256abf;
+    --dp-map-7: #1c5cab;
+    --dp-map-8: #184f95;
   }
 }
 
@@ -76,14 +77,14 @@
   --color-keep: var(--dp-keep);
   --color-focus: var(--dp-focus);
   --color-chart: var(--dp-chart);
-  --color-series-1: var(--dp-series-1);
-  --color-series-2: var(--dp-series-2);
-  --color-series-3: var(--dp-series-3);
-  --color-series-4: var(--dp-series-4);
-  --color-series-5: var(--dp-series-5);
-  --color-series-6: var(--dp-series-6);
-  --color-series-7: var(--dp-series-7);
-  --color-series-8: var(--dp-series-8);
+  --color-map-1: var(--dp-map-1);
+  --color-map-2: var(--dp-map-2);
+  --color-map-3: var(--dp-map-3);
+  --color-map-4: var(--dp-map-4);
+  --color-map-5: var(--dp-map-5);
+  --color-map-6: var(--dp-map-6);
+  --color-map-7: var(--dp-map-7);
+  --color-map-8: var(--dp-map-8);
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }

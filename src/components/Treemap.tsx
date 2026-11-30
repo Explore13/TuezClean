@@ -12,21 +12,21 @@ export interface TreemapNode {
   title: string;
 }
 
-/** Fixed category order (never cycled): the 8 largest items get slots 1–8, the rest are gray. */
-const SERIES = [
-  "bg-series-1",
-  "bg-series-2",
-  "bg-series-3",
-  "bg-series-4",
-  "bg-series-5",
-  "bg-series-6",
-  "bg-series-7",
-  "bg-series-8",
+/** One hue: the 8 largest items get shades of blue (largest strongest); the rest are gray. */
+const SHADES = [
+  "bg-map-1",
+  "bg-map-2",
+  "bg-map-3",
+  "bg-map-4",
+  "bg-map-5",
+  "bg-map-6",
+  "bg-map-7",
+  "bg-map-8",
 ] as const;
 
 function fillFor(node: TreemapNode, rank: number): string {
   if (node.kind === "other") return "bg-border";
-  return SERIES[rank] ?? "bg-muted/35";
+  return SHADES[rank] ?? "bg-muted/35";
 }
 
 interface Props {

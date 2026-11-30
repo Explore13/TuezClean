@@ -13,7 +13,6 @@ use serde::Serialize;
 
 use crate::error::AppResult;
 use crate::index::IndexReader;
-use crate::safety::Guard;
 use compare::{ReadBudget, is_dataless, same_content};
 
 /// Smallest file considered (smaller duplicates free little space).
@@ -92,9 +91,10 @@ pub struct DuplicatesReport {
     pub bytes_read: u64,
 }
 
+/// `is_protected` is asked per file (keeps the safety guard free for other work during long runs).
 pub fn find(
     index: &IndexReader,
-    guard: &Guard,
+    is_protected: &dyn Fn(&Path) -> bool,
     home: &Path,
     read_limit: u64,
 ) -> AppResult<DuplicatesReport> {
@@ -156,7 +156,7 @@ pub fn find(
                 .filter_map(|&i| candidates.get(i))
                 .map(|e| DuplicateFile {
                     // Cloud copies are protected by the guard (deleting there deletes in the cloud).
-                    protected: guard.check_static(Path::new(&e.path)).is_err(),
+                    protected: is_protected(Path::new(&e.path)),
                     location: location_of(Path::new(&e.path), home),
                     path: e.path.clone(),
                     name: e.name.clone(),

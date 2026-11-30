@@ -130,13 +130,15 @@ interface PanelProps {
   toggle: (paths: string[], on: boolean) => void;
 }
 
-function useReport<T>(load: () => Promise<T | null>) {
+/** Loads a cached report; `recheck` asks the core to compute it again. */
+function useReport<T>(load: (refresh: boolean) => Promise<T | null>) {
   /** undefined = loading, null = no scan. */
   const [report, setReport] = useState<T | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
   useEffect(() => {
     let stale = false;
-    load()
+    load(round > 0)
       .then((r) => {
         if (!stale) setReport(r);
       })
@@ -146,8 +148,21 @@ function useReport<T>(load: () => Promise<T | null>) {
     return () => {
       stale = true;
     };
-  }, [load]);
-  return { report, error };
+  }, [load, round]);
+  const recheck = () => {
+    setReport(undefined);
+    setError(null);
+    setRound((r) => r + 1);
+  };
+  return { report, error, recheck };
+}
+
+function CheckAgain({ onClick }: { onClick: () => void }) {
+  return (
+    <Button className="ml-auto shrink-0" onClick={onClick}>
+      Check again
+    </Button>
+  );
 }
 
 function Status({
@@ -174,8 +189,8 @@ function Status({
 }
 
 function DrivePanel({ selected, toggle }: PanelProps) {
-  const load = useCallback(() => ipc.findDriveMatches(), []);
-  const { report, error } = useReport<DriveReport>(load);
+  const load = useCallback((refresh: boolean) => ipc.findDriveMatches(refresh), []);
+  const { report, error, recheck } = useReport<DriveReport>(load);
   if (!report)
     return (
       <Status
@@ -193,10 +208,13 @@ function DrivePanel({ selected, toggle }: PanelProps) {
     );
   return (
     <div className="space-y-4">
-      <p className="text-muted">
-        Compared with {formatCount(report.driveFiles)} files in your Drive folder. Only copies
-        outside the Drive folder are listed — removing them does not touch Drive.
-      </p>
+      <div className="flex items-start gap-3">
+        <p className="text-muted">
+          Compared with {formatCount(report.driveFiles)} files in your Drive folder. Only copies
+          outside the Drive folder are listed — removing them does not touch Drive.
+        </p>
+        <CheckAgain onClick={recheck} />
+      </div>
       <section aria-label="Already in Google Drive" className="space-y-1">
         <h2 className="font-semibold">
           On this Mac and in Drive ({formatCount(report.matches.length)})
@@ -283,8 +301,8 @@ function DrivePanel({ selected, toggle }: PanelProps) {
 }
 
 function DuplicatePanel({ selected, toggle }: PanelProps) {
-  const load = useCallback(() => ipc.findDuplicates(), []);
-  const { report, error } = useReport<DuplicatesReport>(load);
+  const load = useCallback((refresh: boolean) => ipc.findDuplicates(refresh), []);
+  const { report, error, recheck } = useReport<DuplicatesReport>(load);
   const total = useMemo(() => report?.groups.reduce((s, g) => s + g.reclaimable, 0) ?? 0, [report]);
   if (!report)
     return (
@@ -295,15 +313,23 @@ function DuplicatePanel({ selected, toggle }: PanelProps) {
       />
     );
   if (report.groups.length === 0)
-    return <p className="text-muted">No duplicate files of 1 MB or more.</p>;
+    return (
+      <div className="flex items-start gap-3">
+        <p className="text-muted">No duplicate files of 1 MB or more.</p>
+        <CheckAgain onClick={recheck} />
+      </div>
+    );
   return (
     <div className="space-y-3">
-      <p className="text-muted">
-        {formatCount(report.groups.length)} sets of identical files · up to {formatBytes(total)} can
-        be freed. One copy of each always stays.
-        {report.partial &&
-          " Stopped early to limit disk reading; the largest files were checked first."}
-      </p>
+      <div className="flex items-start gap-3">
+        <p className="text-muted">
+          {formatCount(report.groups.length)} sets of identical files · up to {formatBytes(total)}{" "}
+          can be freed. One copy of each always stays.
+          {report.partial &&
+            " Stopped early to limit disk reading; the largest files were checked first."}
+        </p>
+        <CheckAgain onClick={recheck} />
+      </div>
       {report.groups.slice(0, MAX_SHOWN).map((g) => (
         <section
           key={g.files.map((f) => f.path).join("|")}

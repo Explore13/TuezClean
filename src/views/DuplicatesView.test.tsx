@@ -196,4 +196,14 @@ describe("DuplicatesView — duplicate files", () => {
     expect(within(group).getByText("Google Drive")).toBeInTheDocument();
     expect(within(group).getByRole("checkbox", { name: /GoogleDrive-me/ })).toBeDisabled();
   });
+
+  it("uses the cached result and re-checks on request", async () => {
+    const group = await openTab();
+    expect(group).toBeInTheDocument();
+    expect(ipcMock.findDuplicates).toHaveBeenLastCalledWith(false);
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => {
+      expect(ipcMock.findDuplicates).toHaveBeenLastCalledWith(true);
+    });
+  });
 });

@@ -15,7 +15,6 @@ use serde::Serialize;
 use super::compare::{ReadBudget, is_dataless, same_content};
 use crate::error::AppResult;
 use crate::index::IndexReader;
-use crate::safety::Guard;
 
 /// Drive files smaller than this are ignored (little to gain, many false matches).
 pub const MIN_MATCH_SIZE: u64 = 100_000;
@@ -143,7 +142,7 @@ pub struct DriveReport {
 pub fn match_drive(
     index: &IndexReader,
     source: &dyn DriveSource,
-    guard: &Guard,
+    is_protected: &dyn Fn(&Path) -> bool,
     read_limit: u64,
 ) -> AppResult<DriveReport> {
     let roots = source.roots();
@@ -162,9 +161,7 @@ pub fn match_drive(
     for local in index.files_with_sizes(&sizes)? {
         let local_path = Path::new(&local.path);
         // Never suggest files inside the Drive folder itself, or protected files.
-        if roots.iter().any(|r| local_path.starts_with(r))
-            || guard.check_static(local_path).is_err()
-        {
+        if roots.iter().any(|r| local_path.starts_with(r)) || is_protected(local_path) {
             continue;
         }
         let Ok(meta) = fs::symlink_metadata(local_path) else {
