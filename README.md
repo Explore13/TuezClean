@@ -6,11 +6,12 @@
 
 <p align="center">
   See where your Mac's storage went and free it up safely.<br>
-  A small, fast menu bar app for macOS 26+, built with Tauri 2, Rust and React.
+  A small, fast menu bar app for Apple silicon Macs on macOS 26+, built with Tauri 2, Rust and React.
 </p>
 
 <p align="center">
   <img alt="macOS 26+" src="https://img.shields.io/badge/macOS-26%2B-blue">
+  <img alt="Apple silicon only" src="https://img.shields.io/badge/Apple%20silicon-only-blue">
   <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-blue">
   <img alt="Rust" src="https://img.shields.io/badge/core-Rust-blue">
   <img alt="React 19" src="https://img.shields.io/badge/UI-React%2019-blue">
@@ -55,6 +56,7 @@ DiskPilot is built around one rule: **it must never break your Mac or lose your 
 ## Requirements
 
 - macOS 26 or later
+- Apple silicon Mac (M1 or newer). Intel Macs are not supported by the current build.
 - To build: Rust (stable), Node 24+, pnpm 11+
 - Optional: [Ollama](https://ollama.com) for AI explanations
 
