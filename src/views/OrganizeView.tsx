@@ -58,7 +58,7 @@ export function OrganizeView() {
 
   if (plan === null) {
     return (
-      <main className="p-4">
+      <main className="mx-auto max-w-3xl p-4">
         <h1 className="mb-2 text-lg font-semibold">Organize</h1>
         {error !== null ? (
           <p role="alert" className="text-keep">
@@ -81,168 +81,170 @@ export function OrganizeView() {
 
   return (
     <main className="h-full overflow-auto p-4">
-      <h1 className="mb-1 text-lg font-semibold">Organize</h1>
-      <p className="mb-3 text-muted">
-        Suggestions only. Nothing changes until you confirm, and every move can be put back from
-        History.
-      </p>
-      {error !== null && (
-        <p role="alert" className="mb-3 text-keep">
-          {error}
+      <div className="mx-auto max-w-3xl">
+        <h1 className="mb-1 text-lg font-semibold">Organize</h1>
+        <p className="mb-3 text-muted">
+          Suggestions only. Nothing changes until you confirm, and every move can be put back from
+          History.
         </p>
-      )}
-      {nothing && <p className="text-muted">Everything looks tidy.</p>}
+        {error !== null && (
+          <p role="alert" className="mb-3 text-keep">
+            {error}
+          </p>
+        )}
+        {nothing && <p className="text-muted">Everything looks tidy.</p>}
 
-      <div className="max-w-3xl space-y-4">
-        {plan.tidy.map((group) => (
-          <TidyCard
-            key={group.root}
-            label={group.label}
-            moves={group.moves}
-            selected={selected}
-            toggle={toggle}
-            onApply={(moves) => {
-              setPending({ kind: "moves", label: group.label, moves });
+        <div className="space-y-4">
+          {plan.tidy.map((group) => (
+            <TidyCard
+              key={group.root}
+              label={group.label}
+              moves={group.moves}
+              selected={selected}
+              toggle={toggle}
+              onApply={(moves) => {
+                setPending({ kind: "moves", label: group.label, moves });
+              }}
+            />
+          ))}
+
+          {plan.emptyFolders.length > 0 && (
+            <section
+              aria-label="Empty folders"
+              className="rounded-lg border border-border bg-surface"
+            >
+              <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+                <h2 className="font-semibold">
+                  Empty folders ({formatCount(plan.emptyFolders.length)})
+                </h2>
+                <Button
+                  className="ml-auto"
+                  disabled={!plan.emptyFolders.some((p) => selected.has(p))}
+                  onClick={() => {
+                    setPending({
+                      kind: "trash",
+                      paths: plan.emptyFolders.filter((p) => selected.has(p)),
+                    });
+                  }}
+                >
+                  Move to Trash…
+                </Button>
+              </div>
+              <VirtualRows
+                label="Empty folder list"
+                items={plan.emptyFolders}
+                rowHeight={ROW}
+                height={280}
+                getKey={(p) => p}
+                renderRow={(p) => (
+                  <label className="flex h-full items-center gap-3 border-b border-border px-3">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${p}`}
+                      checked={selected.has(p)}
+                      onChange={(e) => {
+                        toggle([p], e.target.checked);
+                      }}
+                    />
+                    <span className="selectable min-w-0 flex-1 truncate" title={p}>
+                      {p}
+                    </span>
+                  </label>
+                )}
+              />
+            </section>
+          )}
+
+          {plan.outsideProjects.length > 0 && (
+            <InfoList
+              title="Code projects outside Workspace"
+              note="DiskPilot never moves code projects. Move them yourself if you want them in ~/Workspace."
+              items={plan.outsideProjects.map((p) => ({ path: p, detail: "" }))}
+              onReveal={reveal}
+            />
+          )}
+
+          {plan.nested.length > 0 && (
+            <InfoList
+              title="Deeply nested folders"
+              note="Folders that only contain one more folder, several levels deep. Flattening them makes files easier to find."
+              items={plan.nested.map((n) => ({ path: n.path, detail: `${n.depth} levels` }))}
+              onReveal={reveal}
+            />
+          )}
+        </div>
+
+        {pending?.kind === "moves" && (
+          <Modal
+            key="confirm-moves"
+            title={`Move ${formatCount(pending.moves.length)} ${pending.moves.length === 1 ? "file" : "files"}?`}
+            onClose={() => {
+              if (!running) setPending(null);
+            }}
+            footer={
+              <>
+                <Button
+                  data-autofocus
+                  disabled={running}
+                  onClick={() => {
+                    setPending(null);
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={running}
+                  onClick={() => {
+                    setRunning(true);
+                    ipc
+                      .applyMoves(pending.moves.map((m) => ({ from: m.from, to: m.to })))
+                      .then((results) => {
+                        setPending({ kind: "results", results });
+                        setSelected(new Set());
+                        return load();
+                      })
+                      .catch((err: unknown) => {
+                        setPending(null);
+                        setError(toIpcError(err).message);
+                      })
+                      .finally(() => {
+                        setRunning(false);
+                      });
+                  }}
+                >
+                  {running ? "Moving…" : "Move"}
+                </Button>
+              </>
+            }
+          >
+            <p>
+              They go into type folders inside {pending.label}. Nothing is deleted or overwritten,
+              and you can put them back from History.
+            </p>
+          </Modal>
+        )}
+        {pending?.kind === "results" && (
+          <ResultsModal
+            results={pending.results}
+            onClose={() => {
+              setPending(null);
             }}
           />
-        ))}
-
-        {plan.emptyFolders.length > 0 && (
-          <section
-            aria-label="Empty folders"
-            className="rounded-lg border border-border bg-surface"
-          >
-            <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-              <h2 className="font-semibold">
-                Empty folders ({formatCount(plan.emptyFolders.length)})
-              </h2>
-              <Button
-                className="ml-auto"
-                disabled={!plan.emptyFolders.some((p) => selected.has(p))}
-                onClick={() => {
-                  setPending({
-                    kind: "trash",
-                    paths: plan.emptyFolders.filter((p) => selected.has(p)),
-                  });
-                }}
-              >
-                Move to Trash…
-              </Button>
-            </div>
-            <VirtualRows
-              label="Empty folder list"
-              items={plan.emptyFolders}
-              rowHeight={ROW}
-              height={280}
-              getKey={(p) => p}
-              renderRow={(p) => (
-                <label className="flex h-full items-center gap-3 border-b border-border px-3">
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${p}`}
-                    checked={selected.has(p)}
-                    onChange={(e) => {
-                      toggle([p], e.target.checked);
-                    }}
-                  />
-                  <span className="selectable min-w-0 flex-1 truncate" title={p}>
-                    {p}
-                  </span>
-                </label>
-              )}
-            />
-          </section>
         )}
-
-        {plan.outsideProjects.length > 0 && (
-          <InfoList
-            title="Code projects outside Workspace"
-            note="DiskPilot never moves code projects. Move them yourself if you want them in ~/Workspace."
-            items={plan.outsideProjects.map((p) => ({ path: p, detail: "" }))}
-            onReveal={reveal}
-          />
-        )}
-
-        {plan.nested.length > 0 && (
-          <InfoList
-            title="Deeply nested folders"
-            note="Folders that only contain one more folder, several levels deep. Flattening them makes files easier to find."
-            items={plan.nested.map((n) => ({ path: n.path, detail: `${n.depth} levels` }))}
-            onReveal={reveal}
+        {pending?.kind === "trash" && (
+          <ConfirmDeleteFlow
+            paths={pending.paths}
+            onClose={(result) => {
+              setPending(null);
+              if (result) {
+                setSelected(new Set());
+                void load();
+              }
+            }}
           />
         )}
       </div>
-
-      {pending?.kind === "moves" && (
-        <Modal
-          key="confirm-moves"
-          title={`Move ${formatCount(pending.moves.length)} ${pending.moves.length === 1 ? "file" : "files"}?`}
-          onClose={() => {
-            if (!running) setPending(null);
-          }}
-          footer={
-            <>
-              <Button
-                data-autofocus
-                disabled={running}
-                onClick={() => {
-                  setPending(null);
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                disabled={running}
-                onClick={() => {
-                  setRunning(true);
-                  ipc
-                    .applyMoves(pending.moves.map((m) => ({ from: m.from, to: m.to })))
-                    .then((results) => {
-                      setPending({ kind: "results", results });
-                      setSelected(new Set());
-                      return load();
-                    })
-                    .catch((err: unknown) => {
-                      setPending(null);
-                      setError(toIpcError(err).message);
-                    })
-                    .finally(() => {
-                      setRunning(false);
-                    });
-                }}
-              >
-                {running ? "Moving…" : "Move"}
-              </Button>
-            </>
-          }
-        >
-          <p>
-            They go into type folders inside {pending.label}. Nothing is deleted or overwritten, and
-            you can put them back from History.
-          </p>
-        </Modal>
-      )}
-      {pending?.kind === "results" && (
-        <ResultsModal
-          results={pending.results}
-          onClose={() => {
-            setPending(null);
-          }}
-        />
-      )}
-      {pending?.kind === "trash" && (
-        <ConfirmDeleteFlow
-          paths={pending.paths}
-          onClose={(result) => {
-            setPending(null);
-            if (result) {
-              setSelected(new Set());
-              void load();
-            }
-          }}
-        />
-      )}
     </main>
   );
 }
