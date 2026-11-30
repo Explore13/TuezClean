@@ -2,11 +2,13 @@
 
 mod commands;
 mod error;
+mod files;
 mod index;
 mod permissions;
 mod platform;
 mod scan_job;
 mod scanner;
+mod settings;
 mod state;
 mod tray;
 
@@ -53,6 +55,19 @@ pub fn run() {
             commands::index::get_ancestors,
             commands::index::get_largest_files,
             commands::finder::reveal_in_finder,
+            commands::files::get_locations,
+            commands::files::resolve_path,
+            commands::files::list_directory,
+            commands::files::get_last_opened,
+            commands::files::open_path,
+            commands::files::reveal_path,
+            commands::files::open_in_terminal,
+            commands::files::quick_look,
+            commands::files::get_recents,
+            commands::files::start_recents_watch,
+            commands::files::stop_recents_watch,
+            commands::settings::get_settings,
+            commands::settings::save_settings,
         ])
         .setup(|app| {
             // Menu bar app: no Dock icon.
@@ -60,7 +75,8 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             let data_dir = app.path().app_data_dir()?;
-            app.manage(Arc::new(state::AppState::new(&data_dir)?));
+            let home = app.path().home_dir()?;
+            app.manage(Arc::new(state::AppState::new(&data_dir, home)?));
 
             tray::create(app.handle())?;
 

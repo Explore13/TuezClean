@@ -22,7 +22,7 @@ use rayon::prelude::*;
 
 pub use progress::{ProgressSnapshot, ScanProgress};
 
-use crate::index::{FLAG_DATALESS, FLAG_OTHER_VOLUME, FLAG_UNREADABLE};
+use crate::index::{FLAG_DATALESS, FLAG_OTHER_VOLUME, FLAG_SUMMARIZED, FLAG_UNREADABLE};
 
 /// `SF_DATALESS` from `<sys/stat.h>`: content lives in the cloud, not on disk.
 const SF_DATALESS: u32 = 0x4000_0000;
@@ -86,6 +86,54 @@ pub enum ScanError {
 
 pub const ROOT_ID: u64 = 1;
 
+/// Rebuildable cache/build folders: measured in full, but their contents are not stored
+/// in the index (they hold millions of files nobody browses individually).
+const SUMMARIZED_FOLDERS: &[&str] = &[
+    "node_modules",
+    ".turbo",
+    ".next",
+    ".nuxt",
+    ".svelte-kit",
+    ".parcel-cache",
+    ".gradle",
+    "DerivedData",
+    "Pods",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".pnpm-store",
+];
+
+pub fn is_summarized_folder(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .is_some_and(|n| SUMMARIZED_FOLDERS.contains(&n))
+}
+
+/// How a folder appears in the index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Placement {
+    /// Folder and its contents are stored.
+    Indexed,
+    /// Folder is stored with its totals; contents are not.
+    Summary,
+    /// Inside a summarized folder: measured, not stored.
+    Hidden,
+}
+
+impl Placement {
+    fn for_child(self, name: &std::ffi::OsStr) -> Self {
+        match self {
+            Self::Indexed if is_summarized_folder(name) => Self::Summary,
+            Self::Indexed => Self::Indexed,
+            Self::Summary | Self::Hidden => Self::Hidden,
+        }
+    }
+
+    fn stores_contents(self) -> bool {
+        self == Self::Indexed
+    }
+}
+
 struct Walker<'a, S: RecordSink> {
     root_dev: u64,
     next_id: AtomicU64,
@@ -122,8 +170,16 @@ pub fn scan<S: RecordSink>(
         progress,
         sink,
     };
-    let totals = pool
-        .install(|| walker.walk_dir(root, ROOT_ID, None, root.as_os_str().to_os_string(), &meta));
+    let totals = pool.install(|| {
+        walker.walk_dir(
+            root,
+            ROOT_ID,
+            None,
+            root.as_os_str().to_os_string(),
+            &meta,
+            Placement::Indexed,
+        )
+    });
     Ok(totals)
 }
 
@@ -145,8 +201,15 @@ impl<S: RecordSink> Walker<'_, S> {
         parent_id: Option<u64>,
         name: OsString,
         meta: &Metadata,
+        placement: Placement,
     ) -> Totals {
         self.progress.set_current(path);
+        let own_flags = if placement == Placement::Summary {
+            FLAG_SUMMARIZED
+        } else {
+            0
+        };
+        let store_contents = placement.stores_contents();
         let own = Totals {
             size: allocated(meta),
             logical_size: 0,
@@ -159,15 +222,17 @@ impl<S: RecordSink> Walker<'_, S> {
                 log::debug!("unreadable folder {}: {err}", path.display());
                 self.progress.add_error();
                 self.progress.add_dir();
-                self.emit(vec![record(
-                    id,
-                    parent_id,
-                    name,
-                    true,
-                    own,
-                    meta,
-                    FLAG_UNREADABLE,
-                )]);
+                if placement != Placement::Hidden {
+                    self.emit(vec![record(
+                        id,
+                        parent_id,
+                        name,
+                        true,
+                        own,
+                        meta,
+                        own_flags | FLAG_UNREADABLE,
+                    )]);
+                }
                 return own;
             }
         };
@@ -192,7 +257,7 @@ impl<S: RecordSink> Walker<'_, S> {
             if child_meta.is_dir() {
                 if child_meta.dev() == self.root_dev {
                     subdirs.push((entry.path(), entry.file_name(), child_meta));
-                } else {
+                } else if store_contents {
                     files.push(record(
                         self.allocate_id(),
                         Some(id),
@@ -228,6 +293,9 @@ impl<S: RecordSink> Walker<'_, S> {
             };
             local = local.add(totals);
             self.progress.add_file(size);
+            if !store_contents {
+                continue;
+            }
             files.push(record(
                 self.allocate_id(),
                 Some(id),
@@ -246,14 +314,31 @@ impl<S: RecordSink> Walker<'_, S> {
                 if self.progress.is_cancelled() {
                     return Totals::default();
                 }
-                let child_id = self.allocate_id();
-                self.walk_dir(&child_path, child_id, Some(id), child_name, &child_meta)
+                let child_placement = placement.for_child(&child_name);
+                // Hidden folders get no row, so they need no id.
+                let child_id = if child_placement == Placement::Hidden {
+                    0
+                } else {
+                    self.allocate_id()
+                };
+                self.walk_dir(
+                    &child_path,
+                    child_id,
+                    Some(id),
+                    child_name,
+                    &child_meta,
+                    child_placement,
+                )
             })
             .reduce(Totals::default, Totals::add);
 
         let total = local.add(children);
         self.progress.add_dir();
-        self.emit(vec![record(id, parent_id, name, true, total, meta, 0)]);
+        if placement != Placement::Hidden {
+            self.emit(vec![record(
+                id, parent_id, name, true, total, meta, own_flags,
+            )]);
+        }
         total
     }
 }

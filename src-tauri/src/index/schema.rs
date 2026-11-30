@@ -3,7 +3,7 @@
 //! Names are stored as raw bytes (BLOB): macOS file names are not guaranteed
 //! to be valid UTF-8, and the exact bytes are needed to rebuild real paths.
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 pub const CREATE_TABLES: &str = "
 CREATE TABLE meta (
@@ -21,7 +21,7 @@ CREATE TABLE entries (
     modified     INTEGER,           -- unix seconds
     created      INTEGER,
     accessed     INTEGER,
-    flags        INTEGER NOT NULL   -- bit 0: dataless (cloud placeholder), bit 1: unreadable, bit 2: other volume
+    flags        INTEGER NOT NULL   -- bit 0: dataless (cloud placeholder), bit 1: unreadable, bit 2: other volume, bit 3: summarized (contents not stored)
 );
 ";
 
@@ -34,3 +34,4 @@ CREATE INDEX entries_largest_files ON entries(size DESC) WHERE is_dir = 0;
 pub const FLAG_DATALESS: i64 = 1;
 pub const FLAG_UNREADABLE: i64 = 1 << 1;
 pub const FLAG_OTHER_VOLUME: i64 = 1 << 2;
+pub const FLAG_SUMMARIZED: i64 = 1 << 3;

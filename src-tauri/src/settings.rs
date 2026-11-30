@@ -1,0 +1,184 @@
+//! User preferences, stored as JSON in the app data folder.
+//! Missing or unreadable files fall back to defaults; writes are atomic (temp file + rename).
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{AppError, AppResult};
+
+pub const SETTINGS_FILE: &str = "settings.json";
+const MAX_PINNED: usize = 50;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RecentsSort {
+    #[default]
+    LastOpened,
+    Modified,
+    Created,
+    Added,
+    Name,
+    Size,
+    Kind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RecentsGroup {
+    #[default]
+    None,
+    Day,
+    Kind,
+    Folder,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RecentsPrefs {
+    pub sort: RecentsSort,
+    pub descending: bool,
+    /// Look-back window in days (1–366).
+    pub range_days: u32,
+    pub group: RecentsGroup,
+}
+
+impl Default for RecentsPrefs {
+    fn default() -> Self {
+        Self {
+            sort: RecentsSort::LastOpened,
+            descending: true,
+            range_days: 7,
+            group: RecentsGroup::None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub pinned_folders: Vec<String>,
+    pub show_hidden: bool,
+    pub recents: RecentsPrefs,
+}
+
+impl Settings {
+    pub fn validate(&self) -> AppResult<()> {
+        if self.pinned_folders.len() > MAX_PINNED {
+            return Err(AppError::InvalidSettings(format!(
+                "at most {MAX_PINNED} pinned folders"
+            )));
+        }
+        if let Some(bad) = self
+            .pinned_folders
+            .iter()
+            .find(|p| !Path::new(p).is_absolute())
+        {
+            return Err(AppError::InvalidSettings(format!(
+                "pinned folder {bad} is not a full path"
+            )));
+        }
+        if !(1..=366).contains(&self.recents.range_days) {
+            return Err(AppError::InvalidSettings(
+                "Recents range must be 1–366 days".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub struct SettingsStore {
+    path: PathBuf,
+    current: Mutex<Settings>,
+}
+
+impl SettingsStore {
+    pub fn load(dir: &Path) -> Self {
+        let path = dir.join(SETTINGS_FILE);
+        let current = match std::fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str::<Settings>(&text) {
+                Ok(s) if s.validate().is_ok() => s,
+                Ok(_) | Err(_) => {
+                    log::warn!("settings file invalid; using defaults");
+                    Settings::default()
+                }
+            },
+            Err(_) => Settings::default(),
+        };
+        Self {
+            path,
+            current: Mutex::new(current),
+        }
+    }
+
+    pub fn get(&self) -> Settings {
+        self.current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn save(&self, settings: Settings) -> AppResult<Settings> {
+        settings.validate()?;
+        let json = serde_json::to_string_pretty(&settings)
+            .map_err(|e| AppError::InvalidSettings(e.to_string()))?;
+        let temp = self.path.with_extension("json.tmp");
+        std::fs::write(&temp, json)?;
+        std::fs::rename(&temp, &self.path)?;
+        *self.current.lock().unwrap_or_else(PoisonError::into_inner) = settings.clone();
+        Ok(settings)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_when_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::load(dir.path());
+        assert_eq!(store.get(), Settings::default());
+        assert_eq!(store.get().recents.range_days, 7);
+    }
+
+    #[test]
+    fn saves_and_reloads() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::load(dir.path());
+        let mut s = store.get();
+        s.pinned_folders.push("/Users/me/Workspace".into());
+        s.show_hidden = true;
+        s.recents.sort = RecentsSort::Size;
+        s.recents.group = RecentsGroup::Day;
+        store.save(s.clone()).unwrap();
+        assert_eq!(SettingsStore::load(dir.path()).get(), s);
+        assert!(!dir.path().join("settings.json.tmp").exists());
+    }
+
+    #[test]
+    fn rejects_invalid_settings_without_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::load(dir.path());
+        let mut s = store.get();
+        s.pinned_folders.push("relative/path".into());
+        assert!(store.save(s).is_err());
+        let mut s = store.get();
+        s.recents.range_days = 0;
+        assert!(store.save(s).is_err());
+        assert!(!dir.path().join(SETTINGS_FILE).exists());
+    }
+
+    #[test]
+    fn corrupt_or_partial_files_fall_back_safely() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(SETTINGS_FILE), "{not json").unwrap();
+        assert_eq!(SettingsStore::load(dir.path()).get(), Settings::default());
+        // Older/partial files: missing fields take defaults.
+        std::fs::write(dir.path().join(SETTINGS_FILE), r#"{"showHidden": true}"#).unwrap();
+        let s = SettingsStore::load(dir.path()).get();
+        assert!(s.show_hidden);
+        assert_eq!(s.recents, RecentsPrefs::default());
+    }
+}

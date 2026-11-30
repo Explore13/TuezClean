@@ -54,7 +54,8 @@ export function EntryList({ entries, shareOf, onOpen, onReveal, emptyText, label
           const entry = entries[row.index];
           if (entry === undefined) return null;
           const share = shareOf > 0 ? Math.min(100, (entry.size / shareOf) * 100) : 0;
-          const openable = entry.isDir && onOpen !== undefined && !entry.otherVolume;
+          const openable =
+            entry.isDir && onOpen !== undefined && !entry.otherVolume && !entry.summarized;
           return (
             <div
               key={entry.id}
@@ -142,6 +143,11 @@ function EntryBadges({ entry }: { entry: EntryView }) {
     badges.push({ text: "No access", title: "macOS did not allow reading this folder" });
   if (entry.dataless)
     badges.push({ text: "In cloud", title: "Online-only file; it uses no local space" });
+  if (entry.summarized)
+    badges.push({
+      text: "Cache",
+      title: "Rebuildable cache folder. Size is measured; its files are not listed.",
+    });
   if (entry.otherVolume)
     badges.push({ text: "Other disk", title: "A different disk is mounted here; not scanned" });
   if (badges.length === 0) return null;

@@ -1,13 +1,16 @@
 //! Read-only queries over the live index.
 
-use std::ffi::OsStr;
+use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 use serde::Serialize;
 
-use super::schema::{FLAG_DATALESS, FLAG_OTHER_VOLUME, FLAG_UNREADABLE, SCHEMA_VERSION};
+use super::schema::{
+    FLAG_DATALESS, FLAG_OTHER_VOLUME, FLAG_SUMMARIZED, FLAG_UNREADABLE, SCHEMA_VERSION,
+};
 use crate::error::{AppError, AppResult};
 use crate::platform::firmlinks::DisplayPaths;
 
@@ -43,6 +46,17 @@ pub struct EntryView {
     pub dataless: bool,
     pub unreadable: bool,
     pub other_volume: bool,
+    /// Cache folder: total size known, contents not stored in the index.
+    pub summarized: bool,
+}
+
+/// Size information for a child, keyed by its raw file name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChildStat {
+    pub id: i64,
+    pub size: i64,
+    pub file_count: i64,
+    pub flags: i64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -232,6 +246,53 @@ impl IndexReader {
             .collect()
     }
 
+    /// Find the entry for a real (Data-volume) path. `None` if outside the scan or not indexed
+    /// (e.g. inside a summarized cache folder, or created after the scan).
+    pub fn find_by_path(&self, real: &Path) -> AppResult<Option<i64>> {
+        let Ok(rest) = real.strip_prefix(&self.root_real) else {
+            return Ok(None);
+        };
+        let mut current: i64 =
+            self.conn
+                .query_row("SELECT id FROM entries WHERE parent_id IS NULL", [], |r| {
+                    r.get(0)
+                })?;
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT id FROM entries WHERE parent_id = ?1 AND name = ?2")?;
+        for component in rest.components() {
+            let name = component.as_os_str().as_bytes();
+            match stmt
+                .query_row(params![current, name], |r| r.get::<_, i64>(0))
+                .optional()?
+            {
+                Some(id) => current = id,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(current))
+    }
+
+    /// Sizes of all indexed children of a folder, keyed by raw name.
+    pub fn child_stats(&self, parent_id: i64) -> AppResult<HashMap<OsString, ChildStat>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT name, id, size, file_count, flags FROM entries WHERE parent_id = ?1",
+        )?;
+        let rows = stmt.query_map([parent_id], |r| {
+            let name: Vec<u8> = r.get(0)?;
+            Ok((
+                OsStr::from_bytes(&name).to_os_string(),
+                ChildStat {
+                    id: r.get(1)?,
+                    size: r.get(2)?,
+                    file_count: r.get(3)?,
+                    flags: r.get(4)?,
+                },
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Root-to-entry chain for breadcrumbs.
     pub fn ancestors(&self, id: i64) -> AppResult<Vec<Crumb>> {
         let mut crumbs = Vec::new();
@@ -270,5 +331,6 @@ fn view(raw: RawEntry, path: String) -> EntryView {
         dataless: raw.flags & FLAG_DATALESS != 0,
         unreadable: raw.flags & FLAG_UNREADABLE != 0,
         other_volume: raw.flags & FLAG_OTHER_VOLUME != 0,
+        summarized: raw.flags & FLAG_SUMMARIZED != 0,
     }
 }

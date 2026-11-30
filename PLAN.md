@@ -246,7 +246,7 @@ A fast, simple browser so every file and folder — including hidden ones — is
 - Keyboard first: arrows, Enter to open folder, `⌘↑` up, `⌘F` filter, type-to-select.
 
 ### Recents (main screen)
-- Shows **all recently used files and folders** across the Mac — opened, created, modified, or downloaded — not just what Finder's Recents shows.
+- Shows **all recently used files and folders** in your home folder (where personal files live) — opened, created, modified, or downloaded — not just what Finder's Recents shows. Noise is filtered out: `~/Library`, `.git`, `.Trash`, `.cache`, build output (`target`, `build`, `dist`), cache folders (`node_modules` etc.), and hidden folders unless "Show hidden" is on. Newest 2,000 shown.
 - Source: Spotlight metadata (`kMDItemLastUsedDate`, `kMDItemDateAdded`) via `mdfind` / `mdfind -live`, plus the DiskPilot index for created/modified dates. Live-updating, no polling.
 - **Sort by:** last opened · date modified · date created · date added · name · size · kind (ascending/descending, remembered).
 - **Filter:** time range (today · 7 days · 30 days · custom) · type (documents, images, videos, code, archives, installers, folders) · location.
@@ -319,7 +319,7 @@ MVP = phases 0–4 (setup, scanner, file manager + Recents, safe delete, alerts)
 | Idle CPU | ~0% (FSEvents, no polling) |
 | App start to useful UI | < 0.5 s (from index) |
 
-Techniques: skip descending into known caches (just sum them), parallel scan per top-level folder, batch SQLite writes, lazy-load UI lists.
+Techniques: known cache folders (`node_modules`, `.turbo`, `.next`, `.gradle`, `DerivedData`, `Pods`, `__pycache__`, `.venv`, …) are measured in full but their contents are **not stored** in the index (decided 30 Nov 2026 — keeps the index ~4× smaller; browsing inside them reads the disk live); parallel scan; batch SQLite writes; virtualized UI lists.
 
 ---
 

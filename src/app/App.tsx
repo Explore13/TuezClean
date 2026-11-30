@@ -1,20 +1,36 @@
 import { useState } from "react";
+import type { Settings } from "../lib/ipc";
+import { FilesView } from "../views/FilesView";
 import { FullDiskAccessView } from "../views/FullDiskAccessView";
 import { OverviewView } from "../views/OverviewView";
+import { RecentsView } from "../views/RecentsView";
 import { Sidebar, type NavItem } from "./Sidebar";
 import { useFullDiskAccess } from "./useFullDiskAccess";
+import { useSettings } from "./useSettings";
 
-type Section = "overview";
+type Section = "recents" | "files" | "overview";
 
-const SECTIONS: readonly NavItem<Section>[] = [{ key: "overview", label: "Overview" }];
+const SECTIONS: readonly NavItem<Section>[] = [
+  { key: "recents", label: "Recents" },
+  { key: "files", label: "Files" },
+  { key: "overview", label: "Overview" },
+];
 
-const VIEWS: Record<Section, () => React.JSX.Element> = {
+interface ViewProps {
+  settings: Settings;
+  updateSettings: (change: (s: Settings) => Settings) => Promise<void>;
+}
+
+const VIEWS: Record<Section, (props: ViewProps) => React.JSX.Element> = {
+  recents: RecentsView,
+  files: FilesView,
   overview: OverviewView,
 };
 
 export function App() {
   const { state, recheck } = useFullDiskAccess();
-  const [section, setSection] = useState<Section>("overview");
+  const { settings, update, error: settingsError } = useSettings();
+  const [section, setSection] = useState<Section>("recents");
 
   if (state.phase === "loading") {
     return (
@@ -34,6 +50,7 @@ export function App() {
     );
   }
 
+  const View = VIEWS[section];
   return (
     <div className="flex h-full">
       <div className="flex flex-col bg-sidebar">
@@ -43,17 +60,23 @@ export function App() {
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <div data-tauri-drag-region className="h-7 shrink-0" />
+        {settingsError !== null && (
+          <p role="alert" className="mx-3 mb-2 text-keep">
+            {settingsError}
+          </p>
+        )}
         <div className="min-h-0 flex-1">
-          <ActiveView section={section} />
+          {settings === null ? (
+            <p className="p-8 text-muted" role="status">
+              Loading…
+            </p>
+          ) : (
+            <View settings={settings} updateSettings={update} />
+          )}
         </div>
       </div>
     </div>
   );
-}
-
-function ActiveView({ section }: { section: Section }) {
-  const View = VIEWS[section];
-  return <View />;
 }
 
 /** Full-width layout used before the main app is available. */

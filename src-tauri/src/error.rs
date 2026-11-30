@@ -40,6 +40,21 @@ pub enum AppError {
 
     #[error("Could not show the item in Finder: {0}")]
     Reveal(String),
+
+    #[error("Invalid path: {0}")]
+    InvalidPath(String),
+
+    #[error("Spotlight search failed: {0}")]
+    Spotlight(String),
+
+    #[error("Could not open the item: {0}")]
+    Open(String),
+
+    #[error("Could not watch for changes: {0}")]
+    Watch(String),
+
+    #[error("Invalid settings: {0}")]
+    InvalidSettings(String),
 }
 
 impl AppError {
@@ -57,6 +72,11 @@ impl AppError {
             Self::Volume(_) => "volume",
             Self::PathMissing(_) => "path_missing",
             Self::Reveal(_) => "reveal",
+            Self::InvalidPath(_) => "invalid_path",
+            Self::Spotlight(_) => "spotlight",
+            Self::Open(_) => "open",
+            Self::Watch(_) => "watch",
+            Self::InvalidSettings(_) => "invalid_settings",
         }
     }
 }

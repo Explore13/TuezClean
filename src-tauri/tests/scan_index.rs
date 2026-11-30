@@ -20,16 +20,18 @@ struct Fixture {
 fn scanned_fixture() -> Fixture {
     let tree = tempfile::tempdir().unwrap();
     let root = tree.path().to_path_buf();
-    fs::create_dir_all(root.join("projects/app/node_modules/pkg")).unwrap();
+    fs::create_dir_all(root.join("projects/app/vendor/pkg")).unwrap();
     fs::create_dir_all(root.join("photos")).unwrap();
-    write_file(
-        &root.join("projects/app/node_modules/pkg/index.js"),
-        900_000,
-    );
+    write_file(&root.join("projects/app/vendor/pkg/index.js"), 900_000);
     write_file(&root.join("projects/app/main.rs"), 2_000);
     write_file(&root.join("photos/big.jpg"), 3_000_000);
     write_file(&root.join("photos/small.jpg"), 50_000);
     write_file(&root.join("notes with spaces & ü.txt"), 1_234);
+    fs::create_dir_all(root.join("projects/app/node_modules/dep")).unwrap();
+    write_file(
+        &root.join("projects/app/node_modules/dep/huge.js"),
+        5_000_000,
+    );
 
     let data = tempfile::tempdir().unwrap();
     let index = data.path().join("index.sqlite");
@@ -55,7 +57,7 @@ fn summary_reflects_the_scan() {
     let f = scanned_fixture();
     let summary = reader(&f).summary().unwrap();
     assert_eq!(summary.root_display, "Fixture");
-    assert_eq!(summary.file_count, 5);
+    assert_eq!(summary.file_count, 6);
     assert_eq!(summary.error_count, 0);
     assert!(summary.finished_at >= summary.started_at);
     assert!(summary.total_size >= 3_000_000);
@@ -68,9 +70,9 @@ fn children_are_sorted_largest_first_with_full_paths() {
     let root_id = r.summary().unwrap().root_id;
     let children = r.children(root_id, 100).unwrap();
     let names: Vec<&str> = children.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names, ["photos", "projects", "notes with spaces & ü.txt"]);
+    assert_eq!(names, ["projects", "photos", "notes with spaces & ü.txt"]);
     assert!(children.windows(2).all(|w| w[0].size >= w[1].size));
-    let photos = &children[0];
+    let photos = &children[1];
     assert!(photos.is_dir);
     assert_eq!(photos.path, f.root.join("photos").to_string_lossy());
     assert_eq!(photos.file_count, 2);
@@ -110,7 +112,7 @@ fn largest_files_are_global_and_ordered() {
     assert_eq!(
         files[1].path,
         f.root
-            .join("projects/app/node_modules/pkg/index.js")
+            .join("projects/app/vendor/pkg/index.js")
             .to_string_lossy()
     );
 }
@@ -128,14 +130,7 @@ fn ancestors_run_from_root_to_entry() {
         .collect();
     assert_eq!(
         crumbs,
-        [
-            "Fixture",
-            "projects",
-            "app",
-            "node_modules",
-            "pkg",
-            "index.js"
-        ]
+        ["Fixture", "projects", "app", "vendor", "pkg", "index.js"]
     );
 }
 
@@ -161,7 +156,7 @@ fn rescan_replaces_index_atomically() {
     write_file(&f.root.join("photos/new.jpg"), 10_000);
     let progress = ScanProgress::default();
     run_scan(&f.root, "Fixture", &f.index, &progress).unwrap();
-    assert_eq!(reader(&f).summary().unwrap().file_count, 6);
+    assert_eq!(reader(&f).summary().unwrap().file_count, 7);
     assert!(
         !f.index.with_extension("sqlite.tmp").exists(),
         "temp index left behind"
@@ -178,8 +173,75 @@ fn cancelled_scan_keeps_previous_index() {
     assert_eq!(outcome, ScanOutcome::Cancelled);
     assert_eq!(
         reader(&f).summary().unwrap().file_count,
-        5,
+        6,
         "old index must survive"
     );
     assert!(!f.index.with_extension("sqlite.tmp").exists());
+}
+
+#[test]
+fn cache_folders_are_listed_with_totals_but_not_their_contents() {
+    let f = scanned_fixture();
+    let r = reader(&f);
+    let root_id = r.summary().unwrap().root_id;
+    let projects = r
+        .children(root_id, 100)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.name == "projects")
+        .unwrap();
+    let app = r
+        .children(projects.id, 100)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.name == "app")
+        .unwrap();
+    let nm = r
+        .children(app.id, 100)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.name == "node_modules")
+        .unwrap();
+    assert!(nm.summarized);
+    assert!(nm.is_dir);
+    assert_eq!(nm.file_count, 1);
+    assert!(nm.size >= 5_000_000);
+    assert!(
+        r.children(nm.id, 100).unwrap().is_empty(),
+        "contents must not be stored"
+    );
+    // Files inside caches are not in the largest-files list either.
+    assert!(
+        r.largest_files(100)
+            .unwrap()
+            .iter()
+            .all(|e| e.name != "huge.js")
+    );
+}
+
+#[test]
+fn finds_entries_by_path_and_lists_child_sizes() {
+    let f = scanned_fixture();
+    let r = reader(&f);
+    let photos_id = r
+        .find_by_path(&f.root.join("photos"))
+        .unwrap()
+        .expect("photos indexed");
+    assert_eq!(r.entry(photos_id).unwrap().name, "photos");
+    let stats = r.child_stats(photos_id).unwrap();
+    assert_eq!(stats.len(), 2);
+    assert!(stats[std::ffi::OsStr::new("big.jpg")].size >= 3_000_000);
+
+    assert_eq!(
+        r.find_by_path(&f.root).unwrap(),
+        Some(r.summary().unwrap().root_id)
+    );
+    assert_eq!(r.find_by_path(&f.root.join("missing")).unwrap(), None);
+    assert_eq!(r.find_by_path(Path::new("/somewhere/else")).unwrap(), None);
+    // Inside a summarized cache folder: not indexed.
+    assert_eq!(
+        r.find_by_path(&f.root.join("projects/app/node_modules/dep"))
+            .unwrap(),
+        None
+    );
 }

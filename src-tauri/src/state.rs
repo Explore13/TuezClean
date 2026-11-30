@@ -1,5 +1,7 @@
 //! Shared app state: where the index lives, the open index reader, and the running scan.
 
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -8,10 +10,13 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime};
 
 use crate::error::{AppError, AppResult};
-use crate::index::{INDEX_FILE, IndexReader};
+use crate::files::browse::FolderSizes;
+use crate::files::watch::HomeWatch;
+use crate::index::{ChildStat, INDEX_FILE, IndexReader};
 use crate::platform::firmlinks::{DATA_VOLUME, DisplayPaths};
 use crate::scan_job::{self, ScanOutcome};
 use crate::scanner::{ProgressSnapshot, ScanProgress};
+use crate::settings::SettingsStore;
 
 pub const EVENT_SCAN_PROGRESS: &str = "scan://progress";
 pub const EVENT_SCAN_FINISHED: &str = "scan://finished";
@@ -34,6 +39,10 @@ pub struct ScanState {
 }
 
 pub struct AppState {
+    pub home: PathBuf,
+    pub settings: SettingsStore,
+    /// Active Recents watcher while the Recents screen is open.
+    pub recents_watch: Mutex<Option<HomeWatch>>,
     index_path: PathBuf,
     scan_root: PathBuf,
     display: DisplayPaths,
@@ -46,7 +55,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl AppState {
-    pub fn new(data_dir: &Path) -> AppResult<Self> {
+    pub fn new(data_dir: &Path, home: PathBuf) -> AppResult<Self> {
         std::fs::create_dir_all(data_dir)?;
         let data_volume = Path::new(DATA_VOLUME);
         let (scan_root, display) = if data_volume.is_dir() {
@@ -55,6 +64,9 @@ impl AppState {
             (PathBuf::from("/"), DisplayPaths::identity())
         };
         Ok(Self {
+            home,
+            settings: SettingsStore::load(data_dir),
+            recents_watch: Mutex::new(None),
             index_path: data_dir.join(INDEX_FILE),
             scan_root,
             display,
@@ -85,6 +97,11 @@ impl AppState {
     /// Like `with_index` but an error when no scan exists (for queries on specific entries).
     pub fn require_index<T>(&self, f: impl FnOnce(&IndexReader) -> AppResult<T>) -> AppResult<T> {
         self.with_index(f)?.ok_or(AppError::NoIndex)
+    }
+
+    /// Folder sizes from the index for a folder the user is browsing (shown path).
+    pub fn folder_sizes(&self) -> IndexFolderSizes<'_> {
+        IndexFolderSizes { state: self }
     }
 
     pub fn scan_state(&self) -> ScanState {
@@ -163,5 +180,32 @@ impl AppState {
                 AppError::Scan(format!("could not start scan thread: {err}"))
             })?;
         Ok(())
+    }
+}
+
+/// `FolderSizes` backed by the scan index. Lookup failures mean "no sizes", never an error.
+pub struct IndexFolderSizes<'a> {
+    state: &'a AppState,
+}
+
+impl FolderSizes for IndexFolderSizes<'_> {
+    fn child_stats(&self, dir: &Path) -> HashMap<OsString, ChildStat> {
+        let Some(data_path) = self.state.display.to_data_path(dir) else {
+            return HashMap::new();
+        };
+        let result = self
+            .state
+            .with_index(|index| match index.find_by_path(&data_path)? {
+                Some(id) => index.child_stats(id),
+                None => Ok(HashMap::new()),
+            });
+        match result {
+            Ok(Some(stats)) => stats,
+            Ok(None) => HashMap::new(),
+            Err(err) => {
+                log::warn!("folder sizes unavailable for {}: {err}", dir.display());
+                HashMap::new()
+            }
+        }
     }
 }

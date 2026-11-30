@@ -223,3 +223,70 @@ fn root_must_be_a_directory() {
         Err(ScanError::Root { .. })
     ));
 }
+
+#[test]
+fn cache_folders_are_measured_but_contents_not_stored() {
+    let dir = fixture();
+    let nm = dir.path().join("a/node_modules");
+    fs::create_dir_all(nm.join("pkg/node_modules/inner")).unwrap();
+    write_file(&nm.join("pkg/index.js"), 200_000);
+    write_file(&nm.join("pkg/node_modules/inner/lib.js"), 100_000);
+
+    let (totals, records, _) = scan_collect(dir.path());
+
+    // Totals still include everything inside node_modules.
+    assert_eq!(totals.file_count, 6);
+    assert_eq!(
+        totals.logical_size,
+        300_000 + 10 + 70_000 + 1_500_000 + 200_000 + 100_000
+    );
+
+    // The folder itself is stored, flagged, with full totals.
+    let nm_record = records.iter().find(|r| r.name == "node_modules").unwrap();
+    assert_eq!(nm_record.flags & FLAG_SUMMARIZED, FLAG_SUMMARIZED);
+    assert_eq!(nm_record.file_count, 2);
+    assert_eq!(nm_record.logical_size, 300_000);
+
+    // Nothing inside it is stored: no rows with it as parent, no nested names.
+    assert!(records.iter().all(|r| r.parent_id != Some(nm_record.id)));
+    for hidden in ["pkg", "index.js", "inner", "lib.js"] {
+        assert!(
+            records.iter().all(|r| r.name != hidden),
+            "{hidden} should not be stored"
+        );
+    }
+    // Only one node_modules row: the nested one is hidden too.
+    assert_eq!(
+        records.iter().filter(|r| r.name == "node_modules").count(),
+        1
+    );
+
+    // The parent folder total still includes the cache.
+    let a = records.iter().find(|r| r.name == "a").unwrap();
+    assert_eq!(a.file_count, 5);
+}
+
+#[test]
+fn summarized_folder_names_are_exact_matches() {
+    use std::ffi::OsStr;
+    for name in [
+        "node_modules",
+        ".turbo",
+        ".next",
+        "DerivedData",
+        "Pods",
+        "__pycache__",
+        ".venv",
+    ] {
+        assert!(is_summarized_folder(OsStr::new(name)), "{name}");
+    }
+    for name in [
+        "node_modules_backup",
+        "Next",
+        "my.turbo",
+        "src",
+        "Documents",
+    ] {
+        assert!(!is_summarized_folder(OsStr::new(name)), "{name}");
+    }
+}

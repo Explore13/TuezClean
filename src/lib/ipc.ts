@@ -37,6 +37,8 @@ export interface EntryView {
   dataless: boolean;
   unreadable: boolean;
   otherVolume: boolean;
+  /** Cache folder: total size known, contents not stored in the index. */
+  summarized: boolean;
 }
 
 export interface Crumb {
@@ -55,6 +57,82 @@ export interface ScanProgress {
 export interface ScanState {
   running: boolean;
   progress: ScanProgress | null;
+}
+
+export type FileKind =
+  | "folder"
+  | "application"
+  | "document"
+  | "image"
+  | "video"
+  | "audio"
+  | "code"
+  | "archive"
+  | "installer"
+  | "other";
+
+export interface FsEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  isSymlink: boolean;
+  isHidden: boolean;
+  isPackage: boolean;
+  size: number | null;
+  fileCount: number | null;
+  modified: number | null;
+  created: number | null;
+  accessed: number | null;
+  dataless: boolean;
+  summarized: boolean;
+  kind: FileKind;
+}
+
+export interface DirListing {
+  path: string;
+  parent: string | null;
+  entries: FsEntry[];
+  hiddenCount: number;
+  truncated: boolean;
+}
+
+export interface Location {
+  label: string;
+  path: string;
+}
+
+export interface RecentItem {
+  name: string;
+  path: string;
+  isDir: boolean;
+  isPackage: boolean;
+  size: number | null;
+  lastOpened: number | null;
+  modified: number | null;
+  created: number | null;
+  added: number | null;
+  kind: FileKind;
+}
+
+export interface RecentsResult {
+  items: RecentItem[];
+  total: number;
+  truncated: boolean;
+}
+
+export type RecentsSort =
+  "last_opened" | "modified" | "created" | "added" | "name" | "size" | "kind";
+export type RecentsGroup = "none" | "day" | "kind" | "folder";
+
+export interface Settings {
+  pinnedFolders: string[];
+  showHidden: boolean;
+  recents: {
+    sort: RecentsSort;
+    descending: boolean;
+    rangeDays: number;
+    group: RecentsGroup;
+  };
 }
 
 export type ScanFinished =
@@ -120,6 +198,26 @@ export const ipc = {
   getAncestors: (id: number) => call<Crumb[]>("get_ancestors", { id }),
   getLargestFiles: (limit: number) => call<EntryView[]>("get_largest_files", { limit }),
   revealInFinder: (id: number) => call<null>("reveal_in_finder", { id }),
+
+  getLocations: () => call<Location[]>("get_locations"),
+  resolvePath: (input: string) => call<string>("resolve_path", { input }),
+  listDirectory: (path: string, showHidden: boolean) =>
+    call<DirListing>("list_directory", { path, showHidden }),
+  getLastOpened: (paths: string[]) => call<Record<string, number>>("get_last_opened", { paths }),
+  openPath: (path: string) => call<null>("open_path", { path }),
+  revealPath: (path: string) => call<null>("reveal_path", { path }),
+  openInTerminal: (path: string) => call<null>("open_in_terminal", { path }),
+  quickLook: (path: string) => call<null>("quick_look", { path }),
+  getRecents: (rangeDays: number, includeHidden: boolean) =>
+    call<RecentsResult>("get_recents", { rangeDays, includeHidden }),
+  startRecentsWatch: () => call<null>("start_recents_watch"),
+  stopRecentsWatch: () => call<null>("stop_recents_watch"),
+  getSettings: () => call<Settings>("get_settings"),
+  saveSettings: (settings: Settings) => call<Settings>("save_settings", { settings }),
+  onRecentsChanged: (handler: () => void): Promise<UnlistenFn> =>
+    listen("recents://changed", () => {
+      handler();
+    }),
 
   onScanProgress: (handler: (progress: ScanProgress) => void): Promise<UnlistenFn> =>
     listen<ScanProgress>("scan://progress", (event) => {

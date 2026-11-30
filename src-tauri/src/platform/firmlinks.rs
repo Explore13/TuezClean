@@ -54,6 +54,30 @@ impl DisplayPaths {
         }
     }
 
+    /// Inverse of `display`: the Data-volume path for a path the user sees (`/Users/a` →
+    /// `/System/Volumes/Data/Users/a`). Paths already inside the Data volume are returned as-is.
+    /// `None` when the path is not on the Data volume (e.g. the sealed system volume).
+    pub fn to_data_path(&self, shown_path: &Path) -> Option<PathBuf> {
+        if self.data_root.as_os_str().is_empty() {
+            return Some(shown_path.to_path_buf());
+        }
+        if shown_path.starts_with(&self.data_root) {
+            return Some(shown_path.to_path_buf());
+        }
+        let best = self
+            .links
+            .iter()
+            .filter(|(_, shown)| shown_path.starts_with(shown))
+            .max_by_key(|(_, shown)| shown.as_os_str().len())?;
+        let (inside, shown) = best;
+        let rest = shown_path.strip_prefix(shown).ok()?;
+        Some(if rest.as_os_str().is_empty() {
+            inside.clone()
+        } else {
+            inside.join(rest)
+        })
+    }
+
     /// Path to show the user. Lossy only for names that are not valid UTF-8.
     pub fn display(&self, real: &Path) -> String {
         if !self.data_root.as_os_str().is_empty() {
@@ -123,6 +147,57 @@ mod tests {
         assert_eq!(
             paths().display(Path::new("/System/Volumes/Data/UsersBackup")),
             "/System/Volumes/Data/UsersBackup"
+        );
+    }
+
+    #[test]
+    fn maps_shown_paths_back_to_the_data_volume() {
+        let p = paths();
+        assert_eq!(
+            p.to_data_path(Path::new("/Users/a/file.txt")),
+            Some(PathBuf::from("/System/Volumes/Data/Users/a/file.txt"))
+        );
+        assert_eq!(
+            p.to_data_path(Path::new("/Applications")),
+            Some(PathBuf::from("/System/Volumes/Data/Applications"))
+        );
+        assert_eq!(
+            p.to_data_path(Path::new("/System/Library/Caches/x")),
+            Some(PathBuf::from(
+                "/System/Volumes/Data/System/Library/Caches/x"
+            ))
+        );
+        assert_eq!(
+            p.to_data_path(Path::new("/System/Volumes/Data/.Spotlight-V100")),
+            Some(PathBuf::from("/System/Volumes/Data/.Spotlight-V100"))
+        );
+        // Sealed system volume: not indexed.
+        assert_eq!(
+            p.to_data_path(Path::new("/System/Library/CoreServices")),
+            None
+        );
+        assert_eq!(p.to_data_path(Path::new("/UsersBackup")), None);
+    }
+
+    #[test]
+    fn round_trips_display_and_data_paths() {
+        let p = paths();
+        for shown in [
+            "/Users/me/Documents/a b.pdf",
+            "/usr/local/bin/tool",
+            "/Applications",
+        ] {
+            let data = p.to_data_path(Path::new(shown)).unwrap();
+            assert_eq!(p.display(&data), shown);
+        }
+    }
+
+    #[test]
+    fn identity_mapping_passes_paths_through() {
+        let p = DisplayPaths::identity();
+        assert_eq!(
+            p.to_data_path(Path::new("/tmp/x")),
+            Some(PathBuf::from("/tmp/x"))
         );
     }
 

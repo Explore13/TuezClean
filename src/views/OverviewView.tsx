@@ -222,7 +222,7 @@ function buildMapNodes(folder: FolderData): TreemapNode[] {
     key: String(c.id),
     label: c.name,
     size: c.size,
-    openable: c.isDir && !c.otherVolume,
+    openable: c.isDir && !c.otherVolume && !c.summarized,
     kind: c.isDir ? "folder" : "file",
     title: `${c.path}\n${formatBytes(c.size)}`,
   }));

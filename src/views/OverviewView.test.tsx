@@ -26,6 +26,7 @@ function entry(partial: Partial<EntryView> & Pick<EntryView, "id" | "name">): En
     dataless: false,
     unreadable: false,
     otherVolume: false,
+    summarized: false,
     ...partial,
   };
 }
@@ -267,5 +268,28 @@ describe("OverviewView", () => {
     });
     expect(screen.getByText("Scan cancelled. Previous results are kept.")).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Folder contents" })).toBeInTheDocument();
+  });
+});
+
+describe("cache folders", () => {
+  it("are shown with a Cache badge and cannot be opened", async () => {
+    setupIndex();
+    const cache = entry({
+      id: 9,
+      name: "node_modules",
+      isDir: true,
+      summarized: true,
+      size: 400_000,
+      fileCount: 5000,
+    });
+    ipcMock.getChildren.mockResolvedValue([USERS, cache]);
+    render(<OverviewView />);
+    const list = await screen.findByRole("list", { name: "Folder contents" });
+    const rows = await within(list).findAllByRole("listitem");
+    const row = rows.find((r) => r.textContent.includes("node_modules"));
+    expect(row).toBeDefined();
+    if (!row) return;
+    expect(within(row).getByText("Cache")).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: "node_modules" })).not.toBeInTheDocument();
   });
 });
