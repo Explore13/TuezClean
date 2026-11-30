@@ -250,3 +250,59 @@ fn no_drive_folder_means_empty_report() {
     assert!(report.accounts.is_empty());
     assert!(report.matches.is_empty());
 }
+
+#[test]
+fn cloud_copies_are_labelled_and_protected() {
+    let e = env(|h| {
+        let data = bytes(2_000_000, 8);
+        write(&h.join("Downloads/plan.pdf"), &data);
+        write(
+            &h.join("Library/CloudStorage/GoogleDrive-me/My Drive/plan.pdf"),
+            &data,
+        );
+    });
+    let report = find(&e.index, &e.guard, &e.home, u64::MAX).unwrap();
+    let g = &report.groups[0];
+    let drive = g
+        .files
+        .iter()
+        .find(|f| f.path.contains("GoogleDrive"))
+        .unwrap();
+    assert_eq!(drive.location, Location::GoogleDrive);
+    assert!(drive.protected, "never deletable from here");
+    let local = g
+        .files
+        .iter()
+        .find(|f| f.path.contains("Downloads"))
+        .unwrap();
+    assert_eq!(local.location, Location::Local);
+    assert!(!local.protected);
+    assert_eq!(g.reclaimable, 2_000_000);
+}
+
+#[test]
+fn locations_are_recognised() {
+    let home = Path::new("/Users/me");
+    assert_eq!(
+        location_of(Path::new("/Users/me/Documents/a"), home),
+        Location::Local
+    );
+    assert_eq!(
+        location_of(
+            Path::new("/Users/me/Library/CloudStorage/GoogleDrive-a@b.com/My Drive/x"),
+            home
+        ),
+        Location::GoogleDrive
+    );
+    assert_eq!(
+        location_of(
+            Path::new("/Users/me/Library/Mobile Documents/com~apple~CloudDocs/x"),
+            home
+        ),
+        Location::Icloud
+    );
+    assert_eq!(
+        location_of(Path::new("/Users/me/Library/CloudStorage/Dropbox/x"), home),
+        Location::OtherCloud
+    );
+}

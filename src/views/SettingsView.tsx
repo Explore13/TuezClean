@@ -53,208 +53,211 @@ export function SettingsView({ settings, updateSettings, replaceSettings }: Prop
 
   return (
     <main className="h-full overflow-auto p-4">
-      <h1 className="mb-3 text-lg font-semibold">Settings</h1>
-      {message && (
-        <p
-          role={message.error ? "alert" : "status"}
-          className={`mb-3 ${message.error ? "text-keep" : "text-safe"}`}
-        >
-          {message.text}
-        </p>
-      )}
-
-      <div className="max-w-2xl space-y-4">
-        <Section title="Storage alerts">
-          {status && (
-            <p className="mb-3" aria-label="Current disk status">
-              <span className="font-medium">{LEVEL_TEXT[status.level]}</span>
-              <span className="text-muted">
-                {" "}
-                · {formatBytes(status.usage.availableBytes)} free ({Math.round(status.freePercent)}
-                %)
-              </span>
-            </p>
-          )}
-          <Check
-            label="Alert me when space runs low"
-            checked={alerts.enabled}
-            onChange={(v) => {
-              setAlerts({ enabled: v });
-            }}
-          />
-          <div
-            className={`ml-6 space-y-2 ${alerts.enabled ? "" : "pointer-events-none opacity-50"}`}
+      <div className="mx-auto max-w-2xl">
+        <h1 className="mb-3 text-lg font-semibold">Settings</h1>
+        {message && (
+          <p
+            role={message.error ? "alert" : "status"}
+            className={`mb-3 ${message.error ? "text-keep" : "text-safe"}`}
           >
-            <Row label="Warn when free space is below">
-              <NumberField
-                label="Low space warning percent"
-                value={alerts.lowPercent}
-                min={Math.max(5, alerts.criticalPercent + 1)}
-                max={60}
-                suffix="%"
-                onCommit={(v) => {
-                  setAlerts({ lowPercent: v });
-                }}
-              />
-            </Row>
-            <Row label="Critical alert below">
-              <NumberField
-                label="Critical space percent"
-                value={alerts.criticalPercent}
-                min={1}
-                max={alerts.lowPercent - 1}
-                suffix="%"
-                onCommit={(v) => {
-                  setAlerts({ criticalPercent: v });
-                }}
-              />
-            </Row>
+            {message.text}
+          </p>
+        )}
+
+        <div className="space-y-4">
+          <Section title="Storage alerts">
+            {status && (
+              <p className="mb-3" aria-label="Current disk status">
+                <span className="font-medium">{LEVEL_TEXT[status.level]}</span>
+                <span className="text-muted">
+                  {" "}
+                  · {formatBytes(status.usage.availableBytes)} free (
+                  {Math.round(status.freePercent)}
+                  %)
+                </span>
+              </p>
+            )}
             <Check
-              label="Weekly reminder of what can be cleaned"
-              checked={alerts.weeklyDigest}
+              label="Alert me when space runs low"
+              checked={alerts.enabled}
               onChange={(v) => {
-                setAlerts({ weeklyDigest: v });
+                setAlerts({ enabled: v });
               }}
             />
-            <div className="flex flex-wrap items-center gap-2">
-              <Check
-                label="Tell me when a new file is at least"
-                checked={alerts.bigFileAlert}
-                onChange={(v) => {
-                  setAlerts({ bigFileAlert: v });
-                }}
-              />
-              <NumberField
-                label="Big file size in GB"
-                value={alerts.bigFileGb}
-                min={1}
-                max={1000}
-                suffix="GB"
-                onCommit={(v) => {
-                  setAlerts({ bigFileGb: v });
-                }}
-              />
-            </div>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {snoozed ? (
-              <>
-                <span className="text-muted">Paused until {formatDate(alerts.snoozedUntil)}</span>
-                <Button
-                  onClick={() => {
-                    snooze(0);
-                  }}
-                >
-                  Resume alerts
-                </Button>
-              </>
-            ) : (
-              <>
-                <span className="text-muted">Pause alerts:</span>
-                <Button
-                  onClick={() => {
-                    snooze(1);
-                  }}
-                >
-                  1 day
-                </Button>
-                <Button
-                  onClick={() => {
-                    snooze(7);
-                  }}
-                >
-                  1 week
-                </Button>
-              </>
-            )}
-            <Button
-              className="ml-auto"
-              onClick={() => {
-                ipc
-                  .sendTestAlert()
-                  .then(() => {
-                    setMessage({
-                      text: "Test alert sent. If nothing appeared, allow DiskPilot in System Settings → Notifications.",
-                      error: false,
-                    });
-                  })
-                  .catch(report);
-              }}
+            <div
+              className={`ml-6 space-y-2 ${alerts.enabled ? "" : "pointer-events-none opacity-50"}`}
             >
-              Send test alert
-            </Button>
-          </div>
-        </Section>
-
-        <Section title="Startup">
-          <Check
-            label="Open DiskPilot in the menu bar when I log in"
-            checked={settings.openAtLogin}
-            onChange={(v) => {
-              ipc.setOpenAtLogin(v).then(replaceSettings).catch(report);
-            }}
-          />
-        </Section>
-
-        <Section title="Ask AI (on this Mac)">
-          <AiSettings settings={settings} updateSettings={updateSettings} />
-        </Section>
-
-        <Section title="Google Drive">
-          <p className="text-muted">
-            DiskPilot uses your local Google Drive folder (Drive for desktop) — no sign-in, nothing
-            uploaded.
-          </p>
-          <label className="mt-2 flex items-center gap-2 text-muted">
-            <input type="checkbox" disabled checked={false} readOnly />
-            Connect Google account for exact matching (coming later)
-          </label>
-        </Section>
-
-        <Section title="Ignored suggestions">
-          {settings.ignoredPaths.length === 0 ? (
-            <p className="text-muted">
-              None. Use “Ignore” in Clean up to hide an item from suggestions.
-            </p>
-          ) : (
-            <ul className="space-y-1">
-              {settings.ignoredPaths.map((p) => (
-                <li key={p} className="flex items-center gap-2">
-                  <span className="selectable min-w-0 flex-1 truncate" title={p}>
-                    {p}
-                  </span>
-                  <button
-                    type="button"
-                    className="rounded px-2 text-[12px] text-muted hover:bg-border hover:text-text"
-                    aria-label={`Stop ignoring ${p}`}
+              <Row label="Warn when free space is below">
+                <NumberField
+                  label="Low space warning percent"
+                  value={alerts.lowPercent}
+                  min={Math.max(5, alerts.criticalPercent + 1)}
+                  max={60}
+                  suffix="%"
+                  onCommit={(v) => {
+                    setAlerts({ lowPercent: v });
+                  }}
+                />
+              </Row>
+              <Row label="Critical alert below">
+                <NumberField
+                  label="Critical space percent"
+                  value={alerts.criticalPercent}
+                  min={1}
+                  max={alerts.lowPercent - 1}
+                  suffix="%"
+                  onCommit={(v) => {
+                    setAlerts({ criticalPercent: v });
+                  }}
+                />
+              </Row>
+              <Check
+                label="Weekly reminder of what can be cleaned"
+                checked={alerts.weeklyDigest}
+                onChange={(v) => {
+                  setAlerts({ weeklyDigest: v });
+                }}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Check
+                  label="Tell me when a new file is at least"
+                  checked={alerts.bigFileAlert}
+                  onChange={(v) => {
+                    setAlerts({ bigFileAlert: v });
+                  }}
+                />
+                <NumberField
+                  label="Big file size in GB"
+                  value={alerts.bigFileGb}
+                  min={1}
+                  max={1000}
+                  suffix="GB"
+                  onCommit={(v) => {
+                    setAlerts({ bigFileGb: v });
+                  }}
+                />
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {snoozed ? (
+                <>
+                  <span className="text-muted">Paused until {formatDate(alerts.snoozedUntil)}</span>
+                  <Button
                     onClick={() => {
-                      void updateSettings((s) => ({
-                        ...s,
-                        ignoredPaths: s.ignoredPaths.filter((x) => x !== p),
-                      }));
+                      snooze(0);
                     }}
                   >
-                    Stop ignoring
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
+                    Resume alerts
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <span className="text-muted">Pause alerts:</span>
+                  <Button
+                    onClick={() => {
+                      snooze(1);
+                    }}
+                  >
+                    1 day
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      snooze(7);
+                    }}
+                  >
+                    1 week
+                  </Button>
+                </>
+              )}
+              <Button
+                className="ml-auto"
+                onClick={() => {
+                  ipc
+                    .sendTestAlert()
+                    .then(() => {
+                      setMessage({
+                        text: "Test alert sent. If nothing appeared, allow DiskPilot in System Settings → Notifications.",
+                        error: false,
+                      });
+                    })
+                    .catch(report);
+                }}
+              >
+                Send test alert
+              </Button>
+            </div>
+          </Section>
 
-        {build?.debug && (
-          <Section title="Test build">
+          <Section title="Startup">
             <Check
-              label="Really delete (instead of simulating) in this test build"
-              checked={settings.allowRealDeleteInDebug}
+              label="Open DiskPilot in the menu bar when I log in"
+              checked={settings.openAtLogin}
               onChange={(v) => {
-                void updateSettings((s) => ({ ...s, allowRealDeleteInDebug: v }));
+                ipc.setOpenAtLogin(v).then(replaceSettings).catch(report);
               }}
             />
           </Section>
-        )}
 
-        {build && <p className="text-[12px] text-muted">DiskPilot {build.version}</p>}
+          <Section title="Ask AI (on this Mac)">
+            <AiSettings settings={settings} updateSettings={updateSettings} />
+          </Section>
+
+          <Section title="Google Drive">
+            <p className="text-muted">
+              DiskPilot uses your local Google Drive folder (Drive for desktop) — no sign-in,
+              nothing uploaded.
+            </p>
+            <label className="mt-2 flex items-center gap-2 text-muted">
+              <input type="checkbox" disabled checked={false} readOnly />
+              Connect Google account for exact matching (coming later)
+            </label>
+          </Section>
+
+          <Section title="Ignored suggestions">
+            {settings.ignoredPaths.length === 0 ? (
+              <p className="text-muted">
+                None. Use “Ignore” in Clean up to hide an item from suggestions.
+              </p>
+            ) : (
+              <ul className="space-y-1">
+                {settings.ignoredPaths.map((p) => (
+                  <li key={p} className="flex items-center gap-2">
+                    <span className="selectable min-w-0 flex-1 truncate" title={p}>
+                      {p}
+                    </span>
+                    <button
+                      type="button"
+                      className="rounded px-2 text-[12px] text-muted hover:bg-border hover:text-text"
+                      aria-label={`Stop ignoring ${p}`}
+                      onClick={() => {
+                        void updateSettings((s) => ({
+                          ...s,
+                          ignoredPaths: s.ignoredPaths.filter((x) => x !== p),
+                        }));
+                      }}
+                    >
+                      Stop ignoring
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+
+          {build?.debug && (
+            <Section title="Test build">
+              <Check
+                label="Really delete (instead of simulating) in this test build"
+                checked={settings.allowRealDeleteInDebug}
+                onChange={(v) => {
+                  void updateSettings((s) => ({ ...s, allowRealDeleteInDebug: v }));
+                }}
+              />
+            </Section>
+          )}
+
+          {build && <p className="text-[12px] text-muted">DiskPilot {build.version}</p>}
+        </div>
       </div>
     </main>
   );
@@ -263,17 +266,24 @@ export function SettingsView({ settings, updateSettings, replaceSettings }: Prop
 function AiSettings({ settings, updateSettings }: Pick<Props, "settings" | "updateSettings">) {
   const [models, setModels] = useState<string[] | null>(null);
   const [reason, setReason] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const check = useCallback(
+    () =>
+      ipc
+        .getOllamaModels()
+        .then((s) => {
+          setModels(s.models.map((m) => m.name));
+          setReason(s.available ? null : s.unavailableReason);
+        })
+        .catch((err: unknown) => {
+          setModels([]);
+          setReason(toIpcError(err).message);
+        }),
+    [],
+  );
   useEffect(() => {
-    ipc
-      .getOllamaModels()
-      .then((s) => {
-        setModels(s.models.map((m) => m.name));
-        setReason(s.available ? null : s.unavailableReason);
-      })
-      .catch(() => {
-        setModels([]);
-      });
-  }, []);
+    void check();
+  }, [check]);
   return (
     <>
       <p className="mb-2 text-muted">
@@ -307,8 +317,27 @@ function AiSettings({ settings, updateSettings }: Pick<Props, "settings" | "upda
             </option>
           ))}
         </select>
-        {models === null && <span className="text-muted">Checking Ollama…</span>}
-        {reason !== null && <span className="text-[12px] text-review">{reason}</span>}
+      </div>
+      <div className="mt-3 flex items-center gap-2" role="status" aria-label="Ollama status">
+        <span className={`text-[12px] ${reason !== null ? "text-review" : "text-muted"}`}>
+          {models === null || checking
+            ? "Checking Ollama…"
+            : reason !== null
+              ? reason
+              : `Ollama is running · ${String(models.length)} ${models.length === 1 ? "model" : "models"} installed`}
+        </span>
+        <Button
+          className="ml-auto"
+          disabled={checking}
+          onClick={() => {
+            setChecking(true);
+            void check().finally(() => {
+              setChecking(false);
+            });
+          }}
+        >
+          Check Ollama
+        </Button>
       </div>
     </>
   );

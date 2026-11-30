@@ -8,12 +8,20 @@ import {
   toIpcError,
   type Confidence,
   type DriveReport,
+  type DuplicateFile,
   type DuplicatesReport,
 } from "../lib/ipc";
 
 type Tab = "drive" | "duplicates";
 /** Groups/matches rendered at once; the rest are summarised (keeps the screen light). */
 const MAX_SHOWN = 200;
+
+const LOCATION: Record<DuplicateFile["location"], { label: string; className: string }> = {
+  local: { label: "This Mac", className: "border-border text-muted" },
+  google_drive: { label: "Google Drive", className: "border-accent text-accent" },
+  icloud: { label: "iCloud", className: "border-accent text-accent" },
+  other_cloud: { label: "Cloud folder", className: "border-accent text-accent" },
+};
 
 const CONFIDENCE: Record<Confidence, { label: string; detail: string }> = {
   exact: { label: "Identical", detail: "Same bytes as the copy in Drive." },
@@ -338,7 +346,10 @@ function DuplicatePanel({ selected, toggle }: PanelProps) {
                   <span className="selectable block truncate" title={f.path}>
                     {f.path}
                   </span>
-                  <span className="text-[11px] text-muted">
+                  <span className="flex items-center gap-1.5 text-[11px] text-muted">
+                    <span className={`rounded border px-1 ${LOCATION[f.location].className}`}>
+                      {LOCATION[f.location].label}
+                    </span>
                     Modified {formatDate(f.modified)}
                     {f.protected && " · protected, stays"}
                   </span>

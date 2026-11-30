@@ -325,3 +325,16 @@ fn lists_empty_folders() {
     assert!(names.contains(&"nested".to_owned()));
     assert!(names.contains(&"old".to_owned()));
 }
+
+#[test]
+fn lists_unreadable_folders() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = scanned_fixture();
+    let locked = f.root.join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    run_scan(&f.root, "Fixture", &f.index, &ScanProgress::default()).unwrap();
+    let found = reader(&f).unreadable_dirs(100).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(found, [locked.to_string_lossy().into_owned()]);
+}

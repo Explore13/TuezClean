@@ -48,6 +48,8 @@ export function OverviewView({ settings }: { settings?: Settings }) {
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string[] | null>(null);
   const [trend, setTrend] = useState<TrendPoint[]>([]);
+  /** null = closed, undefined = loading. */
+  const [unreadable, setUnreadable] = useState<string[] | null | undefined>(null);
   const [explaining, setExplaining] = useState<{
     entry: EntryView;
     result: Explanation | null;
@@ -173,7 +175,19 @@ export function OverviewView({ settings }: { settings?: Settings }) {
             <TrendChart points={trend} />
           </div>
         </div>
-        <ScanPanel scan={scan} summary={summary ?? null} />
+        <ScanPanel
+          scan={scan}
+          summary={summary ?? null}
+          onShowUnreadable={() => {
+            setUnreadable(undefined);
+            ipc
+              .getUnreadableFolders()
+              .then((list) => {
+                setUnreadable(list ?? []);
+              })
+              .catch(reportError);
+          }}
+        />
       </header>
 
       {(error ?? scan.error) !== null && (
@@ -273,6 +287,47 @@ export function OverviewView({ settings }: { settings?: Settings }) {
             </div>
           </section>
         </>
+      )}
+      {unreadable !== null && (
+        <Modal
+          key="unreadable"
+          title="Folders DiskPilot could not read"
+          onClose={() => {
+            setUnreadable(null);
+          }}
+          footer={
+            <Button
+              data-autofocus
+              onClick={() => {
+                setUnreadable(null);
+              }}
+            >
+              Close
+            </Button>
+          }
+        >
+          <p className="mb-3 text-muted">
+            This is normal. macOS protects these folders even with Full Disk Access (system data,
+            other users, some app containers). Nothing is wrong; their sizes are just not counted.
+            DiskPilot never removes anything there.
+          </p>
+          {unreadable === undefined ? (
+            <p role="status" className="text-muted">
+              Loading…
+            </p>
+          ) : (
+            <ul
+              aria-label="Unreadable folders"
+              className="max-h-72 space-y-0.5 overflow-auto text-[12px]"
+            >
+              {unreadable.map((p) => (
+                <li key={p} className="selectable truncate" title={p}>
+                  {p}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Modal>
       )}
       {explaining && (
         <Modal
@@ -387,7 +442,15 @@ function TabButton({
   );
 }
 
-function ScanPanel({ scan, summary }: { scan: ScanController; summary: ScanSummary | null }) {
+function ScanPanel({
+  scan,
+  summary,
+  onShowUnreadable,
+}: {
+  scan: ScanController;
+  summary: ScanSummary | null;
+  onShowUnreadable: () => void;
+}) {
   if (scan.running) {
     const p = scan.progress;
     return (
@@ -418,7 +481,18 @@ function ScanPanel({ scan, summary }: { scan: ScanController; summary: ScanSumma
         <p className="font-medium">Last scan {formatRelative(summary.finishedAt)}</p>
         <p className="text-muted">
           {formatCount(summary.fileCount)} files
-          {summary.errorCount > 0 && ` · ${formatCount(summary.errorCount)} folders not readable`}
+          {summary.errorCount > 0 && (
+            <>
+              {" · "}
+              <button
+                type="button"
+                className="underline decoration-dotted hover:text-text"
+                onClick={onShowUnreadable}
+              >
+                {formatCount(summary.errorCount)} folders not readable
+              </button>
+            </>
+          )}
         </p>
       </div>
       <Button onClick={() => void scan.start()}>Rescan</Button>

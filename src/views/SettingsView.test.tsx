@@ -102,7 +102,7 @@ describe("SettingsView", () => {
     await waitFor(() => {
       expect(replace).toHaveBeenCalledWith(snoozedSettings);
     });
-    expect(await screen.findByRole("status")).toHaveTextContent("Alerts paused for 7 days.");
+    expect(await screen.findByText("Alerts paused for 7 days.")).toBeInTheDocument();
   });
 
   it("shows paused state with a resume button", async () => {
@@ -162,5 +162,22 @@ describe("SettingsView", () => {
       "qwen3.5:latest",
     );
     expect(lastChange(update)?.aiModel).toBe("qwen3.5:latest");
+  });
+
+  it("checks whether Ollama is running", async () => {
+    renderView();
+    const status = await screen.findByRole("status", { name: "Ollama status" });
+    await waitFor(() => {
+      expect(status).toHaveTextContent("Ollama is running · 1 model installed");
+    });
+    ipcMock.getOllamaModels.mockResolvedValue({
+      available: false,
+      unavailableReason: "Ollama is not running. Start it and try again.",
+      models: [],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Check Ollama" }));
+    await waitFor(() => {
+      expect(status).toHaveTextContent("Ollama is not running");
+    });
   });
 });

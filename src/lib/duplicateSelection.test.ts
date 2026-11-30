@@ -6,9 +6,9 @@ const group: DuplicateGroup = {
   size: 100,
   reclaimable: 200,
   files: [
-    { path: "/a", name: "a", modified: 300, protected: false },
-    { path: "/b", name: "b", modified: 100, protected: false },
-    { path: "/c", name: "c", modified: 200, protected: false },
+    { path: "/a", name: "a", modified: 300, protected: false, location: "local" },
+    { path: "/b", name: "b", modified: 100, protected: false, location: "local" },
+    { path: "/c", name: "c", modified: 200, protected: false, location: "local" },
   ],
 };
 
@@ -25,8 +25,8 @@ describe("canSelect", () => {
     const g: DuplicateGroup = {
       ...group,
       files: [
-        { path: "/p", name: "p", modified: 1, protected: true },
-        { path: "/x", name: "x", modified: 2, protected: false },
+        { path: "/p", name: "p", modified: 1, protected: true, location: "local" },
+        { path: "/x", name: "x", modified: 2, protected: false, location: "local" },
       ],
     };
     expect(canSelect(g, "/p", new Set())).toBe(false);
@@ -44,8 +44,8 @@ describe("selectAllButOldest", () => {
     const g: DuplicateGroup = {
       ...group,
       files: [
-        { path: "/p", name: "p", modified: 9, protected: true },
-        { path: "/x", name: "x", modified: 1, protected: false },
+        { path: "/p", name: "p", modified: 9, protected: true, location: "local" },
+        { path: "/x", name: "x", modified: 1, protected: false, location: "local" },
       ],
     };
     expect(selectAllButOldest(g)).toEqual(["/x"]);

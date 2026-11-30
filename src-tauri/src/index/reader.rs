@@ -440,6 +440,22 @@ impl IndexReader {
             .collect()
     }
 
+    /// Folders macOS did not let the scan read (paths only).
+    pub fn unreadable_dirs(&self, limit: u32) -> AppResult<Vec<String>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT id FROM entries WHERE is_dir = 1 AND (flags & {FLAG_UNREADABLE}) != 0 LIMIT ?1"
+        ))?;
+        let ids: Vec<i64> = stmt
+            .query_map([limit.min(MAX_LIST_LIMIT)], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut paths = ids
+            .into_iter()
+            .map(|id| Ok(self.display.display(&self.real_path(id)?)))
+            .collect::<AppResult<Vec<String>>>()?;
+        paths.sort();
+        Ok(paths)
+    }
+
     /// Empty folders (no files inside, recursively), excluding the scan root.
     pub fn empty_dirs(&self, limit: u32) -> AppResult<Vec<EntryView>> {
         let mut stmt = self.conn.prepare_cached(&format!(

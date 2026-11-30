@@ -23,12 +23,53 @@ pub const MAX_SIZE_GROUPS: u32 = 2_000;
 /// Bytes read for comparisons before stopping (the report says it is partial).
 pub const READ_BUDGET: u64 = 30_000_000_000;
 
+/// Where a copy lives (shown as a badge).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Location {
+    /// On this Mac only.
+    Local,
+    /// Inside the Google Drive for desktop folder.
+    GoogleDrive,
+    /// Inside iCloud Drive.
+    Icloud,
+    /// Another cloud provider folder (Dropbox, OneDrive…).
+    OtherCloud,
+}
+
+pub fn location_of(path: &Path, home: &Path) -> Location {
+    let storage = home.join("Library/CloudStorage");
+    if path.starts_with(home.join("Library/Mobile Documents")) {
+        return Location::Icloud;
+    }
+    match path
+        .strip_prefix(&storage)
+        .ok()
+        .and_then(|r| r.components().next())
+    {
+        Some(first)
+            if first
+                .as_os_str()
+                .to_string_lossy()
+                .starts_with("GoogleDrive-") =>
+        {
+            Location::GoogleDrive
+        }
+        Some(first) if first.as_os_str().to_string_lossy().starts_with("iCloud") => {
+            Location::Icloud
+        }
+        Some(_) => Location::OtherCloud,
+        None => Location::Local,
+    }
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DuplicateFile {
     pub path: String,
     pub name: String,
     pub modified: Option<i64>,
+    pub location: Location,
     /// Protected copies are shown for context but cannot be removed.
     pub protected: bool,
 }
@@ -51,12 +92,6 @@ pub struct DuplicatesReport {
     pub bytes_read: u64,
 }
 
-/// Inside a cloud folder (handled by the Drive matcher, never deleted from here).
-fn in_cloud_folder(path: &Path, home: &Path) -> bool {
-    path.starts_with(home.join("Library/CloudStorage"))
-        || path.starts_with(home.join("Library/Mobile Documents"))
-}
-
 pub fn find(
     index: &IndexReader,
     guard: &Guard,
@@ -77,7 +112,6 @@ pub fn find(
         let candidates: Vec<_> = index
             .files_with_sizes(&[size])?
             .into_iter()
-            .filter(|e| !in_cloud_folder(Path::new(&e.path), home))
             .filter(|e| {
                 std::fs::symlink_metadata(&e.path).is_ok_and(|m| {
                     m.is_file() && !is_dataless(&m) && seen_inodes.insert((m.dev(), m.ino()))
@@ -121,7 +155,9 @@ pub fn find(
                 .iter()
                 .filter_map(|&i| candidates.get(i))
                 .map(|e| DuplicateFile {
+                    // Cloud copies are protected by the guard (deleting there deletes in the cloud).
                     protected: guard.check_static(Path::new(&e.path)).is_err(),
+                    location: location_of(Path::new(&e.path), home),
                     path: e.path.clone(),
                     name: e.name.clone(),
                     modified: e.modified,

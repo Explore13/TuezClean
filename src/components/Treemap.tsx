@@ -12,17 +12,28 @@ export interface TreemapNode {
   title: string;
 }
 
+/** Fixed category order (never cycled): the 8 largest items get slots 1–8, the rest are gray. */
+const SERIES = [
+  "bg-series-1",
+  "bg-series-2",
+  "bg-series-3",
+  "bg-series-4",
+  "bg-series-5",
+  "bg-series-6",
+  "bg-series-7",
+  "bg-series-8",
+] as const;
+
+function fillFor(node: TreemapNode, rank: number): string {
+  if (node.kind === "other") return "bg-border";
+  return SERIES[rank] ?? "bg-muted/35";
+}
+
 interface Props {
   nodes: TreemapNode[];
   onOpen: (key: string) => void;
   height?: number;
 }
-
-const KIND_CLASSES: Record<TreemapNode["kind"], string> = {
-  folder: "bg-accent/80 text-on-accent hover:bg-accent",
-  file: "bg-muted/40 text-text hover:bg-muted/55",
-  other: "bg-border text-muted",
-};
 
 /** Disk map of one folder. Area = size. Click a folder to open it. */
 export function Treemap({ nodes, onOpen, height = 240 }: Props) {
@@ -61,17 +72,21 @@ export function Treemap({ nodes, onOpen, height = 240 }: Props) {
     >
       {cells.map((cell) => {
         const n = cell.data;
+        const rank = nodes.indexOf(n);
+        const fill = fillFor(n, rank);
         const showLabel = cell.width > 60 && cell.height > 30;
         const style = {
           left: cell.x,
           top: cell.y,
-          width: Math.max(0, cell.width - 1),
-          height: Math.max(0, cell.height - 1),
+          // 2px surface gap between cells.
+          width: Math.max(0, cell.width - 2),
+          height: Math.max(0, cell.height - 2),
         };
         const content = showLabel && (
-          <span className="block p-1.5 text-left text-[11px] leading-tight">
+          // Labels use text colours on a surface chip, never the cell colour (contrast relief).
+          <span className="m-1 block max-w-[calc(100%-8px)] rounded bg-surface/85 px-1 py-0.5 text-left text-[11px] leading-tight text-text">
             <span className="block truncate font-medium">{n.label}</span>
-            <span className="block truncate opacity-80">{formatBytes(n.size)}</span>
+            <span className="block truncate text-muted">{formatBytes(n.size)}</span>
           </span>
         );
         return n.openable ? (
@@ -83,7 +98,7 @@ export function Treemap({ nodes, onOpen, height = 240 }: Props) {
             onClick={() => {
               onOpen(n.key);
             }}
-            className={`absolute overflow-hidden rounded-sm transition-colors ${KIND_CLASSES[n.kind]}`}
+            className={`absolute overflow-hidden rounded-sm transition-opacity hover:opacity-85 ${fill}`}
             style={style}
           >
             {content}
@@ -92,7 +107,7 @@ export function Treemap({ nodes, onOpen, height = 240 }: Props) {
           <div
             key={n.key}
             title={n.title}
-            className={`absolute overflow-hidden rounded-sm ${KIND_CLASSES[n.kind]}`}
+            className={`absolute overflow-hidden rounded-sm ${fill}`}
             style={style}
           >
             {content}

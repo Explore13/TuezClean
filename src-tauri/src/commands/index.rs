@@ -37,3 +37,11 @@ pub async fn get_largest_files(
 ) -> AppResult<Vec<EntryView>> {
     state.require_index(|index| index.largest_files(limit))
 }
+
+/// Folders macOS did not let the last scan read. `None` without a scan.
+#[tauri::command]
+pub async fn get_unreadable_folders(
+    state: State<'_, Arc<AppState>>,
+) -> AppResult<Option<Vec<String>>> {
+    state.with_index(|index| index.unreadable_dirs(1_000))
+}

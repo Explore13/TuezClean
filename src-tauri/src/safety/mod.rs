@@ -13,7 +13,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 
-pub use probe::{RuntimeProbe, SystemProbe};
+pub use probe::{RuntimeProbe, RuntimeSnapshot, SystemProbe};
 use rules::ProtectedRoots;
 
 use crate::platform::firmlinks::DisplayPaths;
@@ -80,8 +80,25 @@ impl Guard {
         PathBuf::from(self.display.display(path))
     }
 
-    /// Full check: static rules, folder contents, then running apps and open files.
+    /// Runtime snapshot (running apps, open files) for checking many paths at once.
+    pub fn snapshot(&self) -> std::io::Result<Box<dyn RuntimeSnapshot + '_>> {
+        self.probe.snapshot()
+    }
+
+    /// Full check of one path (takes its own runtime snapshot).
     pub fn check(&self, path: &Path) -> Result<(), Blocked> {
+        match self.snapshot() {
+            Ok(snapshot) => self.check_with(path, snapshot.as_ref()),
+            Err(_) => Err(block(
+                Protection::Unverifiable,
+                path,
+                "DiskPilot could not check running apps and open files, so it is kept.",
+            )),
+        }
+    }
+
+    /// Full check: static rules, folder contents, then running apps and open files (from `runtime`).
+    pub fn check_with(&self, path: &Path, runtime: &dyn RuntimeSnapshot) -> Result<(), Blocked> {
         let shown = self.check_static(path)?;
         let meta = fs::symlink_metadata(path)
             .map_err(|_| block(Protection::Missing, &shown, "It no longer exists."))?;
@@ -89,7 +106,7 @@ impl Guard {
         if is_dir {
             self.check_contents(path, &shown)?;
         }
-        match self.probe.running_under(path) {
+        match runtime.running_under(path) {
             Ok(false) => {}
             Ok(true) => {
                 return Err(block(
@@ -106,7 +123,7 @@ impl Guard {
                 ));
             }
         }
-        match self.probe.open_files_under(path, is_dir) {
+        match runtime.open_files_under(path, is_dir) {
             Ok(false) => Ok(()),
             Ok(true) => Err(block(
                 Protection::InUse,

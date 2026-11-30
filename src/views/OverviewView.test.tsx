@@ -92,6 +92,7 @@ const ipcMock = vi.hoisted(() => ({
   cancelScan: vi.fn<() => Promise<null>>(),
   onScanProgress: vi.fn<(h: (p: ScanProgress) => void) => Promise<() => void>>(),
   onScanFinished: vi.fn<(h: (f: ScanFinished) => void) => Promise<() => void>>(),
+  getUnreadableFolders: vi.fn<() => Promise<string[] | null>>(),
   getTrend: vi.fn<() => Promise<{ time: number; totalBytes: number; availableBytes: number }[]>>(),
   explainFolder:
     vi.fn<
@@ -339,5 +340,20 @@ describe("smart extras", () => {
     const dialog = await screen.findByRole("dialog", { name: "What is Users?" });
     expect(await within(dialog).findByText("Build cache.")).toBeInTheDocument();
     expect(dialog).toHaveTextContent("only names and sizes were shared");
+  });
+});
+
+describe("unreadable folders", () => {
+  it("lists them with an explanation", async () => {
+    setupIndex();
+    ipcMock.getScanSummary.mockResolvedValue({ ...SUMMARY, errorCount: 2 });
+    ipcMock.getUnreadableFolders.mockResolvedValue(["/private/var/db/x", "/Users/other"]);
+    render(<OverviewView />);
+    await userEvent.click(await screen.findByRole("button", { name: "2 folders not readable" }));
+    const dialog = await screen.findByRole("dialog", { name: "Folders DiskPilot could not read" });
+    expect(dialog).toHaveTextContent("This is normal");
+    expect(
+      await within(dialog).findByRole("list", { name: "Unreadable folders" }),
+    ).toHaveTextContent("/Users/other");
   });
 });

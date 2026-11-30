@@ -43,8 +43,15 @@ const DUPES: DuplicatesReport = {
           name: "movie.mp4",
           modified: 300,
           protected: false,
+          location: "local",
         },
-        { path: "/Users/me/Movies/movie.mp4", name: "movie.mp4", modified: 100, protected: false },
+        {
+          path: "/Users/me/Movies/movie.mp4",
+          name: "movie.mp4",
+          modified: 100,
+          protected: false,
+          location: "local",
+        },
       ],
     },
   ],
@@ -156,5 +163,37 @@ describe("DuplicatesView — duplicate files", () => {
     expect(
       within(group).getByRole("checkbox", { name: "Select /Users/me/Movies/movie.mp4" }),
     ).not.toBeChecked();
+  });
+
+  it("labels where each copy lives", async () => {
+    ipcMock.findDuplicates.mockResolvedValue({
+      ...DUPES,
+      groups: [
+        {
+          size: 5_000_000,
+          reclaimable: 5_000_000,
+          files: [
+            {
+              path: "/Users/me/Downloads/movie.mp4",
+              name: "movie.mp4",
+              modified: 300,
+              protected: false,
+              location: "local",
+            },
+            {
+              path: "/Users/me/Library/CloudStorage/GoogleDrive-me/My Drive/movie.mp4",
+              name: "movie.mp4",
+              modified: 100,
+              protected: true,
+              location: "google_drive",
+            },
+          ],
+        },
+      ],
+    });
+    const group = await openTab();
+    expect(within(group).getByText("This Mac")).toBeInTheDocument();
+    expect(within(group).getByText("Google Drive")).toBeInTheDocument();
+    expect(within(group).getByRole("checkbox", { name: /GoogleDrive-me/ })).toBeDisabled();
   });
 });

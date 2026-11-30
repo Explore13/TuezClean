@@ -21,6 +21,15 @@
   --dp-focus: #2b6cb0;
   /* Chart line: validated with the dataviz palette checker (light surface). */
   --dp-chart: #2b6cb0;
+  /* Disk map categories: dataviz categorical palette, validated on these surfaces. */
+  --dp-series-1: #2a78d6;
+  --dp-series-2: #eb6834;
+  --dp-series-3: #1baf7a;
+  --dp-series-4: #eda100;
+  --dp-series-5: #e87ba4;
+  --dp-series-6: #008300;
+  --dp-series-7: #6250d6;
+  --dp-series-8: #e34948;
   color-scheme: light dark;
 }
 
@@ -41,6 +50,14 @@
     --dp-focus: #74abe8;
     /* Validated for the dark surface (lightness band 0.48–0.67). */
     --dp-chart: #4a8bd6;
+    --dp-series-1: #3987e5;
+    --dp-series-2: #d95926;
+    --dp-series-3: #199e70;
+    --dp-series-4: #c98500;
+    --dp-series-5: #d55181;
+    --dp-series-6: #008300;
+    --dp-series-7: #9085e9;
+    --dp-series-8: #e66767;
   }
 }
 
@@ -59,6 +76,14 @@
   --color-keep: var(--dp-keep);
   --color-focus: var(--dp-focus);
   --color-chart: var(--dp-chart);
+  --color-series-1: var(--dp-series-1);
+  --color-series-2: var(--dp-series-2);
+  --color-series-3: var(--dp-series-3);
+  --color-series-4: var(--dp-series-4);
+  --color-series-5: var(--dp-series-5);
+  --color-series-6: var(--dp-series-6);
+  --color-series-7: var(--dp-series-7);
+  --color-series-8: var(--dp-series-8);
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }

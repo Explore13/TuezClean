@@ -284,6 +284,7 @@ export interface DuplicateFile {
   name: string;
   modified: number | null;
   protected: boolean;
+  location: "local" | "google_drive" | "icloud" | "other_cloud";
 }
 
 export interface DuplicateGroup {
@@ -425,6 +426,7 @@ export const ipc = {
   getChildren: (id: number, limit: number) => call<EntryView[]>("get_children", { id, limit }),
   getAncestors: (id: number) => call<Crumb[]>("get_ancestors", { id }),
   getLargestFiles: (limit: number) => call<EntryView[]>("get_largest_files", { limit }),
+  getUnreadableFolders: () => call<string[] | null>("get_unreadable_folders"),
   revealInFinder: (id: number) => call<null>("reveal_in_finder", { id }),
 
   getLocations: () => call<Location[]>("get_locations"),

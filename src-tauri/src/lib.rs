@@ -62,6 +62,7 @@ pub fn run() {
             commands::index::get_children,
             commands::index::get_ancestors,
             commands::index::get_largest_files,
+            commands::index::get_unreadable_folders,
             commands::finder::reveal_in_finder,
             commands::files::get_locations,
             commands::files::resolve_path,

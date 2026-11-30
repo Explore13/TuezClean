@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
+use rayon::prelude::*;
 use serde::Serialize;
 
 use super::log::{ActionEntry, ActionLog, Method};
@@ -173,27 +174,40 @@ impl DeleteService {
         });
 
         let guard = self.guard.read().unwrap_or_else(PoisonError::into_inner);
-        let mut items = Vec::with_capacity(unique.len());
-        let mut fingerprints = HashMap::new();
-        for path in &unique {
-            let display = path.to_string_lossy().into_owned();
-            let blocked = guard.check(path).err();
-            let fp = fingerprint(path);
-            if let Some(fp) = fp {
-                fingerprints.insert(display.clone(), fp);
-            }
-            items.push(PlanItem {
-                name: path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| display.clone()),
-                is_dir: fp.is_some_and(|f| f.is_dir),
-                size: if blocked.is_none() { measure(path) } else { 0 },
-                path: display,
-                blocked,
-            });
-        }
+        // One look at running apps and open files for the whole plan, then items in parallel.
+        let snapshot = guard.snapshot();
+        let checked: Vec<(PlanItem, Option<Fingerprint>)> = unique
+            .par_iter()
+            .map(|path| {
+                let display = path.to_string_lossy().into_owned();
+                let blocked = match &snapshot {
+                    Ok(snap) => guard.check_with(path, snap.as_ref()).err(),
+                    Err(_) => guard.check(path).err(),
+                };
+                let fp = fingerprint(path);
+                let item = PlanItem {
+                    name: path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| display.clone()),
+                    is_dir: fp.is_some_and(|f| f.is_dir),
+                    size: if blocked.is_none() { measure(path) } else { 0 },
+                    path: display,
+                    blocked,
+                };
+                (item, fp)
+            })
+            .collect();
+        drop(snapshot);
         drop(guard);
+        let mut items = Vec::with_capacity(checked.len());
+        let mut fingerprints = HashMap::new();
+        for (item, fp) in checked {
+            if let Some(fp) = fp {
+                fingerprints.insert(item.path.clone(), fp);
+            }
+            items.push(item);
+        }
 
         let allowed: Vec<&PlanItem> = items.iter().filter(|i| i.blocked.is_none()).collect();
         let total_size = allowed.iter().map(|i| i.size).sum();
@@ -255,6 +269,7 @@ impl DeleteService {
         let plan = stored.plan;
 
         let guard = self.guard.read().unwrap_or_else(PoisonError::into_inner);
+        let snapshot = guard.snapshot();
         let mut results = Vec::new();
         let mut freed = 0;
         for item in plan.items.iter().filter(|i| i.blocked.is_none()) {
@@ -272,7 +287,11 @@ impl DeleteService {
                 ));
                 continue;
             }
-            if let Err(blocked) = guard.check(path) {
+            let verdict = match &snapshot {
+                Ok(snap) => guard.check_with(path, snap.as_ref()),
+                Err(_) => guard.check(path),
+            };
+            if let Err(blocked) = verdict {
                 results.push(skip(blocked.reason));
                 continue;
             }
