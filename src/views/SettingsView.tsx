@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button } from "../components/Button";
 import { NumberField } from "../components/NumberField";
+import { SafetyDot } from "../components/SafetyDot";
 import { formatBytes, formatDate } from "../lib/format";
-import { ipc, toIpcError, type BuildInfo, type Settings, type VolumeStatus } from "../lib/ipc";
+import {
+  ipc,
+  toIpcError,
+  type BuildInfo,
+  type Level,
+  type Settings,
+  type VolumeStatus,
+} from "../lib/ipc";
 
 interface Props {
   settings: Settings;
@@ -10,6 +18,27 @@ interface Props {
   /** Replace settings with a version saved by the core (snooze, login item). */
   replaceSettings: (s: Settings) => void;
 }
+
+const COLOUR_GUIDE: { level: Level; title: string; detail: string }[] = [
+  {
+    level: "safe",
+    title: "Green — safe to delete",
+    detail:
+      "Caches and build output that apps or tools recreate automatically. Removing them loses nothing.",
+  },
+  {
+    level: "review",
+    title: "Yellow — review first",
+    detail:
+      "Probably not needed (old downloads, installers, caches of inactive projects, big old files), but check before removing.",
+  },
+  {
+    level: "keep",
+    title: "Red — protected, keep",
+    detail:
+      "System files, secrets, code projects, personal libraries and cloud folders. DiskPilot never deletes these.",
+  },
+];
 
 const LEVEL_TEXT = { ok: "Enough space", low: "Space is low", critical: "Almost full" } as const;
 
@@ -186,6 +215,22 @@ export function SettingsView({ settings, updateSettings, replaceSettings }: Prop
                 Send test alert
               </Button>
             </div>
+          </Section>
+
+          <Section title="Colour guide">
+            <ul className="space-y-2" aria-label="What the colours mean">
+              {COLOUR_GUIDE.map((c) => (
+                <li key={c.level} className="flex items-start gap-2">
+                  <span className="mt-1">
+                    <SafetyDot level={c.level} />
+                  </span>
+                  <span>
+                    <span className="font-medium">{c.title}.</span>{" "}
+                    <span className="text-muted">{c.detail}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
           </Section>
 
           <Section title="Startup">

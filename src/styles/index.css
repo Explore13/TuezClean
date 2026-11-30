@@ -112,6 +112,12 @@ body {
   cursor: text;
 }
 
+/* Checkboxes and radios use the app accent (blue), in light and dark mode. */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--dp-accent);
+}
+
 :focus-visible {
   outline: 2px solid var(--dp-focus);
   outline-offset: 2px;

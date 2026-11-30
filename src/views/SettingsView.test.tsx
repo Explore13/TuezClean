@@ -180,4 +180,13 @@ describe("SettingsView", () => {
       expect(status).toHaveTextContent("Ollama is not running");
     });
   });
+
+  it("explains what green, yellow and red mean", async () => {
+    renderView();
+    const guide = await screen.findByRole("list", { name: "What the colours mean" });
+    expect(guide).toHaveTextContent("Green — safe to delete");
+    expect(guide).toHaveTextContent("Yellow — review first");
+    expect(guide).toHaveTextContent("Red — protected, keep");
+    expect(within(guide).getAllByRole("img")).toHaveLength(3);
+  });
 });
