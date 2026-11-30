@@ -14,7 +14,7 @@ interface Props {
   onOpen?: (entry: EntryView) => void;
   onReveal: (entry: EntryView) => void;
   onTrash: (entry: EntryView) => void;
-  /** Shown for folders when Ask AI is on. */
+  /** What is this, and what happens if it is deleted. */
   onExplain?: (entry: EntryView) => void;
   emptyText: string;
   label: string;
@@ -140,7 +140,7 @@ export function EntryList({
                 >
                   {copiedId === entry.id ? "Copied" : "Copy path"}
                 </button>
-                {onExplain && entry.isDir && (
+                {onExplain && (
                   <button
                     type="button"
                     className="rounded px-2 py-0.5 text-[12px] text-muted hover:bg-border hover:text-text"

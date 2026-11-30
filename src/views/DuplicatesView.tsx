@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "../components/Button";
 import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
+import { ExplainButton, useExplain, type ExplainTarget } from "../components/ExplainDialog";
 import { canSelect, selectAllButOldest } from "../lib/duplicateSelection";
 import { formatBytes, formatCount, formatDate } from "../lib/format";
 import {
@@ -38,6 +39,7 @@ export function DuplicatesView() {
   const [deleting, setDeleting] = useState<string[] | null>(null);
   /** Bumped after a delete so the active tab reloads. */
   const [version, setVersion] = useState(0);
+  const explainer = useExplain();
 
   const toggle = useCallback((paths: string[], on: boolean) => {
     setSelected((s) => {
@@ -79,9 +81,19 @@ export function DuplicatesView() {
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
         {tab === "drive" ? (
-          <DrivePanel key={`d${version}`} selected={selected} toggle={toggle} />
+          <DrivePanel
+            key={`d${version}`}
+            selected={selected}
+            toggle={toggle}
+            explain={explainer.open}
+          />
         ) : (
-          <DuplicatePanel key={`p${version}`} selected={selected} toggle={toggle} />
+          <DuplicatePanel
+            key={`p${version}`}
+            selected={selected}
+            toggle={toggle}
+            explain={explainer.open}
+          />
         )}
       </div>
       {selected.size > 0 && (
@@ -109,6 +121,7 @@ export function DuplicatesView() {
           </Button>
         </div>
       )}
+      {explainer.dialog}
       {deleting && (
         <ConfirmDeleteFlow
           paths={deleting}
@@ -128,6 +141,7 @@ export function DuplicatesView() {
 interface PanelProps {
   selected: Set<string>;
   toggle: (paths: string[], on: boolean) => void;
+  explain: (target: ExplainTarget) => void;
 }
 
 /** Loads a cached report; `recheck` asks the core to compute it again. */
@@ -188,7 +202,7 @@ function Status({
   );
 }
 
-function DrivePanel({ selected, toggle }: PanelProps) {
+function DrivePanel({ selected, toggle, explain }: PanelProps) {
   const load = useCallback((refresh: boolean) => ipc.findDriveMatches(refresh), []);
   const { report, error, recheck } = useReport<DriveReport>(load);
   if (!report)
@@ -257,6 +271,12 @@ function DrivePanel({ selected, toggle }: PanelProps) {
                 In Drive: {m.drivePath}
               </span>
             </span>
+            <ExplainButton
+              name={m.localName}
+              onClick={() => {
+                explain({ path: m.localPath, name: m.localName, size: m.size });
+              }}
+            />
             <span className="shrink-0 tabular-nums">{formatBytes(m.size)}</span>
           </label>
         ))}
@@ -282,6 +302,12 @@ function DrivePanel({ selected, toggle }: PanelProps) {
                 {d.path}
               </span>
               <span className="shrink-0 tabular-nums">{formatBytes(d.size)}</span>
+              <ExplainButton
+                name={d.path.split("/").pop() ?? d.path}
+                onClick={() => {
+                  explain({ path: d.path, name: d.path.split("/").pop() ?? d.path, size: d.size });
+                }}
+              />
               <button
                 type="button"
                 className="rounded px-2 py-0.5 text-[12px] text-muted hover:bg-border hover:text-text"
@@ -300,7 +326,7 @@ function DrivePanel({ selected, toggle }: PanelProps) {
   );
 }
 
-function DuplicatePanel({ selected, toggle }: PanelProps) {
+function DuplicatePanel({ selected, toggle, explain }: PanelProps) {
   const load = useCallback((refresh: boolean) => ipc.findDuplicates(refresh), []);
   const { report, error, recheck } = useReport<DuplicatesReport>(load);
   const total = useMemo(() => report?.groups.reduce((s, g) => s + g.reclaimable, 0) ?? 0, [report]);
@@ -380,6 +406,12 @@ function DuplicatePanel({ selected, toggle }: PanelProps) {
                     {f.protected && " · protected, stays"}
                   </span>
                 </span>
+                <ExplainButton
+                  name={f.name}
+                  onClick={() => {
+                    explain({ path: f.path, name: f.name, size: g.size });
+                  }}
+                />
               </label>
             );
           })}

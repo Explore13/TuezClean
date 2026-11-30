@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
+import { useExplain } from "../components/ExplainDialog";
 import { FileTable, type ColumnKey } from "../components/FileTable";
 import { PathBar } from "../components/PathBar";
 import { isBrowsable, rowFromEntry, sortRows, type FileRow, type SortKey } from "../lib/fileRows";
@@ -31,6 +32,7 @@ export function FilesView({ settings, updateSettings }: Props) {
   const [lastOpened, setLastOpened] = useState<Record<string, number>>({});
   const [levels, setLevels] = useState<Record<string, Level>>({});
   const [deleting, setDeleting] = useState<string[] | null>(null);
+  const explain = useExplain();
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({
     key: "name",
@@ -309,10 +311,14 @@ export function FilesView({ settings, updateSettings }: Props) {
             onTrash={(r) => {
               setDeleting([r.path]);
             }}
+            onExplain={(r) => {
+              explain.open({ path: r.path, name: r.name, size: r.size });
+            }}
             levels={levels}
           />
         </div>
       </section>
+      {explain.dialog}
       {deleting && (
         <ConfirmDeleteFlow
           paths={deleting}

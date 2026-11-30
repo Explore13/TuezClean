@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
+import { ExplainButton, useExplain } from "../components/ExplainDialog";
 import { DevToolsPanel } from "./DevToolsPanel";
 import { SafetyDot } from "../components/SafetyDot";
 import { VirtualRows } from "../components/VirtualRows";
@@ -68,6 +69,11 @@ export function CleanupView({ settings, updateSettings }: Props) {
     return map;
   }, [categories]);
   const selectedSize = [...selected].reduce((sum, p) => sum + (sizeOf.get(p) ?? 0), 0);
+
+  const explainer = useExplain();
+  const explainSuggestion = (item: Suggestion) => {
+    explainer.open({ path: item.path, name: item.name, size: item.size });
+  };
 
   const ignore = (path: string) => {
     toggle([path], false);
@@ -158,6 +164,7 @@ export function CleanupView({ settings, updateSettings }: Props) {
                 }}
                 onToggle={toggle}
                 onIgnore={ignore}
+                onExplain={explainSuggestion}
               />
             ))}
           </div>
@@ -192,6 +199,7 @@ export function CleanupView({ settings, updateSettings }: Props) {
         </div>
       )}
 
+      {explainer.dialog}
       {deleting && (
         <ConfirmDeleteFlow
           paths={deleting}
@@ -215,6 +223,7 @@ function CategoryCard({
   onExpand,
   onToggle,
   onIgnore,
+  onExplain,
 }: {
   category: Category;
   selected: Set<string>;
@@ -222,6 +231,7 @@ function CategoryCard({
   onExpand: () => void;
   onToggle: (paths: string[], on: boolean) => void;
   onIgnore: (path: string) => void;
+  onExplain: (item: Suggestion) => void;
 }) {
   const paths = useMemo(() => category.items.map((i) => i.path), [category.items]);
   const count = paths.filter((p) => selected.has(p)).length;
@@ -278,6 +288,7 @@ function CategoryCard({
                 checked={selected.has(item.path)}
                 onToggle={onToggle}
                 onIgnore={onIgnore}
+                onExplain={onExplain}
               />
             )}
           />
@@ -292,11 +303,13 @@ function SuggestionRow({
   checked,
   onToggle,
   onIgnore,
+  onExplain,
 }: {
   item: Suggestion;
   checked: boolean;
   onToggle: (paths: string[], on: boolean) => void;
   onIgnore: (path: string) => void;
+  onExplain: (item: Suggestion) => void;
 }) {
   return (
     <label className="flex h-full items-center gap-3 border-b border-border px-3 hover:bg-bg">
@@ -320,6 +333,12 @@ function SuggestionRow({
           : `Modified ${formatDate(item.modified)}`}
       </span>
       <span className="w-20 shrink-0 text-right tabular-nums">{formatBytes(item.size)}</span>
+      <ExplainButton
+        name={item.name}
+        onClick={() => {
+          onExplain(item);
+        }}
+      />
       <button
         type="button"
         className="shrink-0 rounded px-2 py-0.5 text-[12px] text-muted hover:bg-border hover:text-text"

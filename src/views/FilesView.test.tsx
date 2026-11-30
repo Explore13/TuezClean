@@ -4,7 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../test/fixtures";
 import { pathSegments } from "../components/PathBar";
 import { formatDate } from "../lib/format";
-import { IpcError, type DirListing, type FsEntry, type Location, type Settings } from "../lib/ipc";
+import {
+  type ItemExplanation,
+  IpcError,
+  type DirListing,
+  type FsEntry,
+  type Location,
+  type Settings,
+} from "../lib/ipc";
 import { FilesView } from "./FilesView";
 
 const HOME = "/Users/me";
@@ -59,6 +66,7 @@ const ipcMock = vi.hoisted(() => ({
   revealPath: vi.fn<(p: string) => Promise<null>>(),
   openInTerminal: vi.fn<(p: string) => Promise<null>>(),
   quickLook: vi.fn<(p: string) => Promise<null>>(),
+  explainItem: vi.fn<(path: string, size: number | null) => Promise<ItemExplanation>>(),
   classifyPaths: vi.fn<(paths: string[]) => Promise<Record<string, "safe" | "review" | "keep">>>(),
 }));
 
@@ -66,6 +74,13 @@ vi.mock("../lib/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/ipc")>();
   return { ...actual, ipc: ipcMock };
 });
+
+const EXPLANATION: ItemExplanation = {
+  protected: null,
+  rule: { title: "Rule", level: "safe" as const, reason: "Why.", restore: "How." },
+  ai: null,
+  aiNote: null,
+};
 
 const SETTINGS: Settings = DEFAULT_SETTINGS;
 
@@ -295,5 +310,18 @@ describe("pathSegments", () => {
       { name: "a b", path: "/Users/me/a b" },
     ]);
     expect(pathSegments("/")).toEqual([{ name: "/", path: "/" }]);
+  });
+});
+
+describe("explain", () => {
+  it("explains a file from its row", async () => {
+    ipcMock.explainItem.mockResolvedValue(EXPLANATION);
+    renderView();
+    await options();
+    await userEvent.click(screen.getByRole("button", { name: "Explain report.pdf" }));
+    expect(ipcMock.explainItem).toHaveBeenCalledWith(`${HOME}/report.pdf`, 5000);
+    expect(await screen.findByRole("dialog", { name: "What is report.pdf?" })).toHaveTextContent(
+      "Why.",
+    );
   });
 });

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
+import { useExplain } from "../components/ExplainDialog";
 import { FileTable, type ColumnKey } from "../components/FileTable";
 import { KIND_LABELS, sortRows, type FileRow, type SortKey } from "../lib/fileRows";
 import { formatCount } from "../lib/format";
@@ -56,6 +57,7 @@ export function SearchView() {
   });
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string[] | null>(null);
+  const explain = useExplain();
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -227,9 +229,13 @@ export function SearchView() {
             onTrash={(r) => {
               setDeleting([r.path]);
             }}
+            onExplain={(r) => {
+              explain.open({ path: r.path, name: r.name, size: r.size });
+            }}
           />
         )}
       </div>
+      {explain.dialog}
       {deleting && (
         <ConfirmDeleteFlow
           paths={deleting}

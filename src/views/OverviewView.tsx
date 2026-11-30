@@ -3,7 +3,7 @@ import { useScan, type ScanController } from "../app/useScan";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { Button } from "../components/Button";
 import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
-import { ExplanationPanel, type ExplainState } from "../components/ExplanationPanel";
+import { useExplain } from "../components/ExplainDialog";
 import { Modal } from "../components/Modal";
 import { TrendChart } from "../components/TrendChart";
 import { EntryList } from "../components/EntryList";
@@ -15,7 +15,6 @@ import {
   toIpcError,
   type Crumb,
   type EntryView,
-  type Settings,
   type TrendPoint,
   type ScanSummary,
   type VolumeUsage,
@@ -36,7 +35,7 @@ interface FolderData {
 
 type Tab = "contents" | "largest";
 
-export function OverviewView({ settings }: { settings?: Settings }) {
+export function OverviewView() {
   const [usage, setUsage] = useState<VolumeUsage | null>(null);
   /** undefined = still loading; null = no scan yet. */
   const [summary, setSummary] = useState<ScanSummary | null | undefined>(undefined);
@@ -49,9 +48,7 @@ export function OverviewView({ settings }: { settings?: Settings }) {
   const [trend, setTrend] = useState<TrendPoint[]>([]);
   /** null = closed, undefined = loading. */
   const [unreadable, setUnreadable] = useState<string[] | null | undefined>(null);
-  const [explaining, setExplaining] = useState<{ entry: EntryView; state: ExplainState } | null>(
-    null,
-  );
+  const explainer = useExplain();
   /** Paths removed since the last scan; hidden locally until the next scan. */
   const [removed, setRemoved] = useState<Set<string>>(new Set());
 
@@ -147,24 +144,12 @@ export function OverviewView({ settings }: { settings?: Settings }) {
   const trash = useCallback((entry: EntryView) => {
     setDeleting([entry.path]);
   }, []);
-  const explain = useCallback((entry: EntryView) => {
-    setExplaining({ entry, state: { status: "loading" } });
-    ipc
-      .explainItem(entry.path, entry.size)
-      .then((data) => {
-        setExplaining((cur) =>
-          cur?.entry.id === entry.id ? { entry, state: { status: "done", data } } : cur,
-        );
-      })
-      .catch((err: unknown) => {
-        setExplaining((cur) =>
-          cur?.entry.id === entry.id
-            ? { entry, state: { status: "error", message: toIpcError(err).message } }
-            : cur,
-        );
-      });
-  }, []);
-  const aiOn = settings?.aiEnabled ?? false;
+  const explain = useCallback(
+    (entry: EntryView) => {
+      explainer.open({ path: entry.path, name: entry.name, size: entry.size });
+    },
+    [explainer],
+  );
 
   return (
     <main className="flex h-full min-h-0 flex-col gap-4 overflow-hidden p-6 pt-2">
@@ -270,7 +255,7 @@ export function OverviewView({ settings }: { settings?: Settings }) {
                   }}
                   onReveal={reveal}
                   onTrash={trash}
-                  {...(aiOn ? { onExplain: explain } : {})}
+                  onExplain={explain}
                   emptyText="This folder is empty."
                 />
               ) : visibleLargest === null ? (
@@ -282,6 +267,7 @@ export function OverviewView({ settings }: { settings?: Settings }) {
                   shareOf={summary.totalSize}
                   onReveal={reveal}
                   onTrash={trash}
+                  onExplain={explain}
                   emptyText="No files found."
                 />
               )}
@@ -330,33 +316,7 @@ export function OverviewView({ settings }: { settings?: Settings }) {
           )}
         </Modal>
       )}
-      {explaining && (
-        <Modal
-          key="explain"
-          title={`What is ${explaining.entry.name}?`}
-          onClose={() => {
-            setExplaining(null);
-          }}
-          footer={
-            <Button
-              data-autofocus
-              onClick={() => {
-                setExplaining(null);
-              }}
-            >
-              Close
-            </Button>
-          }
-        >
-          <p
-            className="selectable mb-2 truncate text-[12px] text-muted"
-            title={explaining.entry.path}
-          >
-            {explaining.entry.path}
-          </p>
-          <ExplanationPanel state={explaining.state} />
-        </Modal>
-      )}
+      {explainer.dialog}
       {deleting && (
         <ConfirmDeleteFlow
           paths={deleting}

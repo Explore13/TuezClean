@@ -44,6 +44,8 @@ export interface FileTableActions {
   onQuickLook: (row: FileRow) => void;
   /** Starts the review → confirm delete flow. */
   onTrash: (row: FileRow) => void;
+  /** What is this, and what happens if it is deleted. */
+  onExplain: (row: FileRow) => void;
 }
 
 interface Props extends FileTableActions {
@@ -79,6 +81,7 @@ export function FileTable({
   onTerminal,
   onQuickLook,
   onTrash,
+  onExplain,
   levels,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -307,6 +310,13 @@ export function FileTable({
                     </span>
                   ))}
                   <span className="absolute right-2 hidden gap-1 rounded-md border border-border bg-surface p-0.5 shadow-sm group-hover:flex group-focus-within:flex">
+                    <RowAction
+                      label="Explain"
+                      name={row.name}
+                      onClick={() => {
+                        onExplain(row);
+                      }}
+                    />
                     <RowAction
                       label="Reveal"
                       name={row.name}

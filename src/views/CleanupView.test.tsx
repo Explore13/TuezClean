@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../test/fixtures";
-import type { Category, DeletePlan, Settings } from "../lib/ipc";
+import type { ItemExplanation, Category, DeletePlan, Settings } from "../lib/ipc";
 import { CleanupView } from "./CleanupView";
 
 const CATEGORIES: Category[] = [
@@ -56,12 +56,20 @@ const ipcMock = vi.hoisted(() => ({
   getSuggestions: vi.fn<() => Promise<Category[] | null>>(),
   prepareDelete: vi.fn<(paths: string[], permanent: boolean) => Promise<DeletePlan>>(),
   resolvePath: vi.fn<(input: string) => Promise<string>>(),
+  explainItem: vi.fn<(path: string, size: number | null) => Promise<ItemExplanation>>(),
 }));
 
 vi.mock("../lib/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/ipc")>();
   return { ...actual, ipc: ipcMock };
 });
+
+const EXPLANATION: ItemExplanation = {
+  protected: null,
+  rule: { title: "Rule", level: "safe" as const, reason: "Why.", restore: "How." },
+  ai: null,
+  aiNote: null,
+};
 
 const SETTINGS: Settings = DEFAULT_SETTINGS;
 
@@ -170,5 +178,18 @@ describe("CleanupView", () => {
     await waitFor(() => {
       expect(ipcMock.getSuggestions).toHaveBeenCalledTimes(2);
     });
+  });
+});
+
+describe("explain", () => {
+  it("explains a suggestion", async () => {
+    ipcMock.explainItem.mockResolvedValue(EXPLANATION);
+    renderView();
+    const card = await screen.findByRole("region", { name: "Build caches" });
+    await userEvent.click(within(card).getByRole("button", { name: "Show items" }));
+    const buttons = await within(card).findAllByRole("button", { name: "Explain .turbo" });
+    await userEvent.click(buttons[0] as HTMLElement);
+    expect(ipcMock.explainItem).toHaveBeenCalledWith("/Users/me/a/.turbo", 88_000_000_000);
+    expect(await screen.findByRole("dialog", { name: "What is .turbo?" })).toBeInTheDocument();
   });
 });

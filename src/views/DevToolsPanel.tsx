@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "../components/Button";
 import { ConfirmCommandFlow } from "../components/ConfirmCommandFlow";
 import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
+import { ExplainButton, useExplain } from "../components/ExplainDialog";
 import { formatBytes } from "../lib/format";
 import { ipc, toIpcError, type DevCleanup, type ToolRun } from "../lib/ipc";
 
@@ -21,6 +22,7 @@ export function DevToolsPanel() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  const explainer = useExplain();
 
   const load = useCallback(
     () =>
@@ -130,6 +132,12 @@ export function DevToolsPanel() {
                     </span>
                     <p className="text-[12px] text-muted">{d.note}</p>
                   </div>
+                  <ExplainButton
+                    name={d.title}
+                    onClick={() => {
+                      explainer.open({ path: d.path, name: d.title, size: d.size });
+                    }}
+                  />
                   <Button
                     onClick={() => {
                       setPending({ kind: "paths", paths: [d.path] });
@@ -178,6 +186,7 @@ export function DevToolsPanel() {
         </>
       )}
 
+      {explainer.dialog}
       {pending?.kind === "command" && (
         <ConfirmCommandFlow
           title={pending.title}

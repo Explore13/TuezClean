@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DeletePlan, MoveResult, OrganizePlan } from "../lib/ipc";
+import type { ItemExplanation, DeletePlan, MoveResult, OrganizePlan } from "../lib/ipc";
 import { OrganizeView } from "./OrganizeView";
 
 const PLAN: OrganizePlan = {
@@ -37,12 +37,20 @@ const ipcMock = vi.hoisted(() => ({
   applyMoves: vi.fn<(m: { from: string; to: string }[]) => Promise<MoveResult[]>>(),
   prepareDelete: vi.fn<(paths: string[], permanent: boolean) => Promise<DeletePlan>>(),
   revealPath: vi.fn<(p: string) => Promise<null>>(),
+  explainItem: vi.fn<(path: string, size: number | null) => Promise<ItemExplanation>>(),
 }));
 
 vi.mock("../lib/ipc", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/ipc")>();
   return { ...actual, ipc: ipcMock };
 });
+
+const EXPLANATION: ItemExplanation = {
+  protected: null,
+  rule: { title: "Rule", level: "safe" as const, reason: "Why.", restore: "How." },
+  ai: null,
+  aiNote: null,
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -152,5 +160,17 @@ describe("OrganizeView", () => {
     });
     render(<OrganizeView />);
     expect(await screen.findByText("Everything looks tidy.")).toBeInTheDocument();
+  });
+});
+
+describe("explain", () => {
+  it("explains a file before moving it", async () => {
+    ipcMock.explainItem.mockResolvedValue(EXPLANATION);
+    render(<OrganizeView />);
+    const card = await screen.findByRole("region", { name: "Tidy Downloads" });
+    await userEvent.click(await within(card).findByRole("button", { name: "Explain Setup.dmg" }));
+    expect(ipcMock.explainItem).toHaveBeenCalledWith("/Users/me/Downloads/Setup.dmg", 50_000_000);
+    expect(await screen.findByRole("dialog", { name: "What is Setup.dmg?" })).toBeInTheDocument();
+    expect(ipcMock.applyMoves).not.toHaveBeenCalled();
   });
 });

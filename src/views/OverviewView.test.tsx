@@ -11,7 +11,6 @@ import type {
   ScanSummary,
   VolumeUsage,
 } from "../lib/ipc";
-import { DEFAULT_SETTINGS } from "../test/fixtures";
 import { OverviewView } from "./OverviewView";
 
 function entry(partial: Partial<EntryView> & Pick<EntryView, "id" | "name">): EntryView {
@@ -314,7 +313,7 @@ describe("smart extras", () => {
     expect(within(chart).getByRole("table")).toHaveTextContent("300 GB");
   });
 
-  it("explains a folder only when Ask AI is on", async () => {
+  it("explains any item", async () => {
     setupIndex();
     ipcMock.explainItem.mockResolvedValue({
       protected: null,
@@ -330,15 +329,9 @@ describe("smart extras", () => {
       },
       aiNote: null,
     });
-    const { unmount } = render(<OverviewView />);
-    await screen.findByRole("list", { name: "Folder contents" });
-    expect(screen.queryByRole("button", { name: "Explain Users" })).not.toBeInTheDocument();
-    unmount();
-    render(
-      <OverviewView
-        settings={{ ...DEFAULT_SETTINGS, aiEnabled: true, aiModel: "qwen3.5:latest" }}
-      />,
-    );
+    render(<OverviewView />);
+    // Explain is available for every item, files included.
+    expect(await screen.findByRole("button", { name: "Explain Applications" })).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Explain Users" }));
     expect(ipcMock.explainItem).toHaveBeenCalledWith("/Users", 7_000_000);
     const dialog = await screen.findByRole("dialog", { name: "What is Users?" });

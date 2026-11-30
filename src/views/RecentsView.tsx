@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
+import { useExplain } from "../components/ExplainDialog";
 import { FileTable, type ColumnKey } from "../components/FileTable";
 import { NumberField } from "../components/NumberField";
 import {
@@ -79,6 +80,7 @@ export function RecentsView({ settings, updateSettings }: Props) {
   const [loading, setLoading] = useState(false);
   const [levels, setLevels] = useState<Record<string, Level>>({});
   const [deleting, setDeleting] = useState<string[] | null>(null);
+  const explain = useExplain();
   const [error, setError] = useState<string | null>(null);
   const prefs = settings.recents;
 
@@ -320,10 +322,14 @@ export function RecentsView({ settings, updateSettings }: Props) {
             onTrash={(r) => {
               setDeleting([r.path]);
             }}
+            onExplain={(r) => {
+              explain.open({ path: r.path, name: r.name, size: r.size });
+            }}
             levels={levels}
           />
         )}
       </div>
+      {explain.dialog}
       {deleting && (
         <ConfirmDeleteFlow
           paths={deleting}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "../components/Button";
 import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
+import { ExplainButton, useExplain, type ExplainTarget } from "../components/ExplainDialog";
 import { Modal } from "../components/Modal";
 import { VirtualRows } from "../components/VirtualRows";
 import { formatBytes, formatCount } from "../lib/format";
@@ -20,6 +21,7 @@ export function OrganizeView() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pending, setPending] = useState<Pending | null>(null);
   const [running, setRunning] = useState(false);
+  const explainer = useExplain();
 
   const load = useCallback(
     () =>
@@ -102,6 +104,7 @@ export function OrganizeView() {
               moves={group.moves}
               selected={selected}
               toggle={toggle}
+              onExplain={explainer.open}
               onApply={(moves) => {
                 setPending({ kind: "moves", label: group.label, moves });
               }}
@@ -149,6 +152,12 @@ export function OrganizeView() {
                     <span className="selectable min-w-0 flex-1 truncate" title={p}>
                       {p}
                     </span>
+                    <ExplainButton
+                      name={p.split("/").pop() ?? p}
+                      onClick={() => {
+                        explainer.open({ path: p, name: p.split("/").pop() ?? p, size: null });
+                      }}
+                    />
                   </label>
                 )}
               />
@@ -161,6 +170,7 @@ export function OrganizeView() {
               note="DiskPilot never moves code projects. Move them yourself if you want them in ~/Workspace."
               items={plan.outsideProjects.map((p) => ({ path: p, detail: "" }))}
               onReveal={reveal}
+              onExplain={explainer.open}
             />
           )}
 
@@ -170,10 +180,12 @@ export function OrganizeView() {
               note="Folders that only contain one more folder, several levels deep. Flattening them makes files easier to find."
               items={plan.nested.map((n) => ({ path: n.path, detail: `${n.depth} levels` }))}
               onReveal={reveal}
+              onExplain={explainer.open}
             />
           )}
         </div>
 
+        {explainer.dialog}
         {pending?.kind === "moves" && (
           <Modal
             key="confirm-moves"
@@ -255,12 +267,14 @@ function TidyCard({
   selected,
   toggle,
   onApply,
+  onExplain,
 }: {
   label: string;
   moves: ProposedMove[];
   selected: Set<string>;
   toggle: (keys: string[], on: boolean) => void;
   onApply: (moves: ProposedMove[]) => void;
+  onExplain: (target: ExplainTarget) => void;
 }) {
   const chosen = useMemo(() => moves.filter((m) => selected.has(m.from)), [moves, selected]);
   const all = chosen.length === moves.length;
@@ -322,6 +336,12 @@ function TidyCard({
               → {m.folder}/
             </span>
             <span className="w-20 shrink-0 text-right tabular-nums">{formatBytes(m.size)}</span>
+            <ExplainButton
+              name={m.name}
+              onClick={() => {
+                onExplain({ path: m.from, name: m.name, size: m.size });
+              }}
+            />
           </label>
         )}
       />
@@ -334,11 +354,13 @@ function InfoList({
   note,
   items,
   onReveal,
+  onExplain,
 }: {
   title: string;
   note: string;
   items: { path: string; detail: string }[];
   onReveal: (path: string) => void;
+  onExplain: (target: ExplainTarget) => void;
 }) {
   return (
     <section aria-label={title} className="rounded-lg border border-border bg-surface p-3">
@@ -351,6 +373,12 @@ function InfoList({
               {i.path}
             </span>
             {i.detail !== "" && <span className="text-[12px] text-muted">{i.detail}</span>}
+            <ExplainButton
+              name={i.path.split("/").pop() ?? i.path}
+              onClick={() => {
+                onExplain({ path: i.path, name: i.path.split("/").pop() ?? i.path, size: null });
+              }}
+            />
             <button
               type="button"
               className="rounded px-2 py-0.5 text-[12px] text-muted hover:bg-border hover:text-text"
