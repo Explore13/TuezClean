@@ -7,6 +7,7 @@ use std::sync::{Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
+use crate::monitor::rules::AlertPrefs;
 
 pub const SETTINGS_FILE: &str = "settings.json";
 const MAX_PINNED: usize = 50;
@@ -65,6 +66,11 @@ pub struct Settings {
     pub protected_paths: Vec<String>,
     /// Test builds only: perform real deletes instead of simulating them.
     pub allow_real_delete_in_debug: bool,
+    pub alerts: AlertPrefs,
+    /// Start DiskPilot (in the menu bar) when you log in.
+    pub open_at_login: bool,
+    /// Suggestions the user chose to ignore forever.
+    pub ignored_paths: Vec<String>,
 }
 
 impl Settings {
@@ -96,6 +102,10 @@ impl Settings {
             return Err(AppError::InvalidSettings(
                 "at most 500 protected folders".into(),
             ));
+        }
+        self.alerts.validate().map_err(AppError::InvalidSettings)?;
+        if self.ignored_paths.len() > 5_000 {
+            return Err(AppError::InvalidSettings("too many ignored items".into()));
         }
         if !(1..=366).contains(&self.recents.range_days) {
             return Err(AppError::InvalidSettings(

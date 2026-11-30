@@ -33,14 +33,7 @@ pub fn get_build_info(state: State<'_, Arc<AppState>>) -> BuildInfo {
 /// Cleanup suggestions from the last scan. `None` when there is no scan yet.
 #[tauri::command]
 pub async fn get_suggestions(state: State<'_, Arc<AppState>>) -> AppResult<Option<Vec<Category>>> {
-    let guard = state
-        .delete
-        .guard
-        .read()
-        .unwrap_or_else(PoisonError::into_inner);
-    state.with_index(|index| {
-        classifier::suggestions(&state.rules, index, &guard, &state.home, unix_now())
-    })
+    state.suggestions()
 }
 
 /// Safety level per path for the Files view dot. Paths with no rule are omitted.
@@ -88,9 +81,11 @@ pub async fn execute_delete(
     plan_id: u64,
     confirmation: Option<String>,
 ) -> AppResult<DeleteResult> {
-    state
+    let result = state
         .delete
-        .execute(plan_id, confirmation.as_deref(), unix_now())
+        .execute(plan_id, confirmation.as_deref(), unix_now());
+    state.check_monitor();
+    result
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -15,5 +15,6 @@ pub fn get_settings(state: State<'_, Arc<AppState>>) -> Settings {
 pub fn save_settings(state: State<'_, Arc<AppState>>, settings: Settings) -> AppResult<Settings> {
     let saved = state.settings.save(settings)?;
     state.refresh_protections();
+    state.check_monitor();
     Ok(saved)
 }

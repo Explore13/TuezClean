@@ -129,6 +129,9 @@ export interface Settings {
   showHidden: boolean;
   protectedPaths: string[];
   allowRealDeleteInDebug: boolean;
+  alerts: AlertPrefs;
+  openAtLogin: boolean;
+  ignoredPaths: string[];
   recents: {
     sort: RecentsSort;
     descending: boolean;
@@ -138,6 +141,25 @@ export interface Settings {
 }
 
 export type Level = "safe" | "review" | "keep";
+
+export interface AlertPrefs {
+  enabled: boolean;
+  lowPercent: number;
+  criticalPercent: number;
+  weeklyDigest: boolean;
+  bigFileAlert: boolean;
+  bigFileGb: number;
+  /** Unix seconds; 0 when not snoozed. */
+  snoozedUntil: number;
+}
+
+export type SpaceLevel = "ok" | "low" | "critical";
+
+export interface VolumeStatus {
+  usage: VolumeUsage;
+  freePercent: number;
+  level: SpaceLevel;
+}
 
 export interface Suggestion {
   path: string;
@@ -296,6 +318,10 @@ export const ipc = {
   getSettings: () => call<Settings>("get_settings"),
   saveSettings: (settings: Settings) => call<Settings>("save_settings", { settings }),
   getBuildInfo: () => call<BuildInfo>("get_build_info"),
+  getVolumeStatus: () => call<VolumeStatus>("get_volume_status"),
+  snoozeAlerts: (days: number) => call<Settings>("snooze_alerts", { days }),
+  setOpenAtLogin: (enabled: boolean) => call<Settings>("set_open_at_login", { enabled }),
+  sendTestAlert: () => call<null>("send_test_alert"),
   getSuggestions: () => call<Category[] | null>("get_suggestions"),
   classifyPaths: (paths: string[]) => call<Record<string, Level>>("classify_paths", { paths }),
   prepareDelete: (paths: string[], permanent: boolean) =>

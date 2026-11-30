@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_SETTINGS } from "../test/fixtures";
 import type { Category, DeletePlan, Settings } from "../lib/ipc";
 import { CleanupView } from "./CleanupView";
 
@@ -62,13 +63,7 @@ vi.mock("../lib/ipc", async (importOriginal) => {
   return { ...actual, ipc: ipcMock };
 });
 
-const SETTINGS: Settings = {
-  pinnedFolders: [],
-  showHidden: false,
-  protectedPaths: [],
-  allowRealDeleteInDebug: false,
-  recents: { sort: "last_opened", descending: true, rangeDays: 7, group: "none" },
-};
+const SETTINGS: Settings = DEFAULT_SETTINGS;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -162,5 +157,18 @@ describe("CleanupView", () => {
       update.mock.calls[0]?.[0]({ ...SETTINGS, protectedPaths: ["/Users/me/Secret"] })
         .protectedPaths,
     ).toEqual([]);
+  });
+
+  it("ignores an item so it is not suggested again", async () => {
+    const update = renderView();
+    const card = await screen.findByRole("region", { name: "Build caches" });
+    await userEvent.click(within(card).getByRole("button", { name: "Show items" }));
+    await userEvent.click(
+      await within(card).findByRole("button", { name: "Ignore /Users/me/a/.turbo" }),
+    );
+    expect(update.mock.calls[0]?.[0](SETTINGS).ignoredPaths).toEqual(["/Users/me/a/.turbo"]);
+    await waitFor(() => {
+      expect(ipcMock.getSuggestions).toHaveBeenCalledTimes(2);
+    });
   });
 });

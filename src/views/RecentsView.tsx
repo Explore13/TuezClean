@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
 import { FileTable, type ColumnKey } from "../components/FileTable";
+import { NumberField } from "../components/NumberField";
 import {
   KIND_LABELS,
   groupRows,
@@ -199,12 +200,19 @@ export function RecentsView({ settings, updateSettings }: Props) {
           ]}
         />
         {!isPreset && (
-          <CustomDays
-            days={prefs.rangeDays}
-            onCommit={(days) => {
-              setPrefs({ rangeDays: days });
-            }}
-          />
+          <span className="flex items-center gap-1">
+            Last
+            <NumberField
+              label="Custom days"
+              value={prefs.rangeDays}
+              min={1}
+              max={366}
+              suffix="days"
+              onCommit={(days) => {
+                setPrefs({ rangeDays: days });
+              }}
+            />
+          </span>
         )}
         <Select
           label="Type"
@@ -326,36 +334,6 @@ export function RecentsView({ settings, updateSettings }: Props) {
         />
       )}
     </main>
-  );
-}
-
-/**
- * Number of days for a custom range. Keeps its own draft so the field can be cleared and
- * retyped; only valid values (1–366) are saved.
- */
-function CustomDays({ days, onCommit }: { days: number; onCommit: (days: number) => void }) {
-  const [draft, setDraft] = useState(String(days));
-  const value = Number(draft);
-  const valid = Number.isInteger(value) && value >= 1 && value <= 366;
-  return (
-    <label className="flex items-center gap-1">
-      Last
-      <input
-        type="number"
-        min={1}
-        max={366}
-        aria-label="Custom days"
-        aria-invalid={!valid}
-        className={`h-7 w-16 rounded-md border bg-surface px-1.5 ${valid ? "border-border" : "border-keep"}`}
-        value={draft}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          const next = Number(e.target.value);
-          if (Number.isInteger(next) && next >= 1 && next <= 366) onCommit(next);
-        }}
-      />
-      days
-    </label>
   );
 }
 

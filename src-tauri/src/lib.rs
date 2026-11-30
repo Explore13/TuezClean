@@ -6,6 +6,7 @@ mod commands;
 mod error;
 mod files;
 mod index;
+mod monitor;
 mod permissions;
 mod platform;
 mod safety;
@@ -76,6 +77,10 @@ pub fn run() {
             commands::cleanup::execute_delete,
             commands::cleanup::get_history,
             commands::cleanup::undo_action,
+            commands::alerts::get_volume_status,
+            commands::alerts::snooze_alerts,
+            commands::alerts::set_open_at_login,
+            commands::alerts::send_test_alert,
             commands::settings::get_settings,
             commands::settings::save_settings,
         ])
@@ -86,9 +91,15 @@ pub fn run() {
 
             let data_dir = app.path().app_data_dir()?;
             let home = app.path().home_dir()?;
-            app.manage(Arc::new(state::AppState::new(&data_dir, home)?));
+            let app_state = Arc::new(state::AppState::new(&data_dir, home)?);
+            app.manage(Arc::clone(&app_state));
 
             tray::create(app.handle())?;
+            let handle = monitor::start(app.handle().clone(), Arc::clone(&app_state), &data_dir);
+            *app_state
+                .monitor
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(handle);
 
             let started_in_background = std::env::args().any(|arg| arg == BACKGROUND_ARG);
             if !started_in_background {

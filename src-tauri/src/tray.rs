@@ -7,14 +7,39 @@ use tauri::{AppHandle, Manager, Runtime};
 
 const MENU_OPEN: &str = "open";
 const MENU_QUIT: &str = "quit";
+const TRAY_ID: &str = "main";
+
+fn build_menu<R: Runtime>(app: &AppHandle<R>, status: &[String]) -> tauri::Result<Menu<R>> {
+    let menu = Menu::new(app)?;
+    for line in status {
+        // Disabled items act as read-only status lines.
+        menu.append(&MenuItem::new(app, line, false, None::<&str>)?)?;
+    }
+    if !status.is_empty() {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    menu.append(&MenuItem::with_id(
+        app,
+        MENU_OPEN,
+        "Open DiskPilot",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        MENU_QUIT,
+        "Quit DiskPilot",
+        true,
+        Some("Cmd+Q"),
+    )?)?;
+    Ok(menu)
+}
 
 pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, MENU_OPEN, "Open DiskPilot", true, None::<&str>)?;
-    let separator = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, MENU_QUIT, "Quit DiskPilot", true, Some("Cmd+Q"))?;
-    let menu = Menu::with_items(app, &[&open, &separator, &quit])?;
+    let menu = build_menu(app, &[])?;
 
-    TrayIconBuilder::with_id("main")
+    TrayIconBuilder::with_id(TRAY_ID)
         .icon_templated(Image::from_bytes(include_bytes!("../icons/tray-icon.png"))?)
         .tooltip("DiskPilot")
         .menu(&menu)
@@ -36,6 +61,27 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         })
         .build(app)?;
     Ok(())
+}
+
+/// Replace the status lines at the top of the menu bar menu (and the tooltip).
+pub fn set_status<R: Runtime>(app: &AppHandle<R>, status: &[String]) {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    match build_menu(app, status) {
+        Ok(menu) => {
+            if let Err(err) = tray.set_menu(Some(menu)) {
+                log::warn!("could not update menu bar status: {err}");
+            }
+        }
+        Err(err) => log::warn!("could not build menu bar status: {err}"),
+    }
+    let tooltip = status
+        .first()
+        .map_or("DiskPilot".to_owned(), |s| format!("DiskPilot — {s}"));
+    if let Err(err) = tray.set_tooltip(Some(tooltip)) {
+        log::warn!("could not update tooltip: {err}");
+    }
 }
 
 /// Show, unminimize, and focus the main window. Logs instead of failing: a tray click must never crash the app.

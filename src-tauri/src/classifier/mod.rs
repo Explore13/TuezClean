@@ -193,14 +193,16 @@ fn passes(rule: &Rule, entry: &EntryView, now: i64) -> Option<Option<i64>> {
 }
 
 /// All suggestions, one category per rule (rules earlier in the file win when an item matches several).
+/// `ignored` paths (chosen by the user) are never suggested.
 pub fn suggestions(
     rules: &[Rule],
     index: &IndexReader,
     guard: &Guard,
     home: &Path,
     now: i64,
+    ignored: &HashSet<String>,
 ) -> AppResult<Vec<Category>> {
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<String> = ignored.clone();
     let mut categories = Vec::new();
     for rule in rules {
         let mut items = Vec::new();

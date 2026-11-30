@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
-import { ipc, type BuildInfo, type Settings } from "../lib/ipc";
+import { formatBytes } from "../lib/format";
+import { ipc, type BuildInfo, type Settings, type VolumeStatus } from "../lib/ipc";
 import { CleanupView } from "../views/CleanupView";
 import { FilesView } from "../views/FilesView";
 import { FullDiskAccessView } from "../views/FullDiskAccessView";
 import { HistoryView } from "../views/HistoryView";
 import { OverviewView } from "../views/OverviewView";
 import { RecentsView } from "../views/RecentsView";
+import { SettingsView } from "../views/SettingsView";
 import { Sidebar, type NavItem } from "./Sidebar";
 import { useFullDiskAccess } from "./useFullDiskAccess";
 import { useSettings } from "./useSettings";
 
-type Section = "recents" | "files" | "overview" | "cleanup" | "history";
+type Section = "recents" | "files" | "overview" | "cleanup" | "history" | "settings";
 
 const SECTIONS: readonly NavItem<Section>[] = [
   { key: "recents", label: "Recents" },
@@ -18,11 +20,13 @@ const SECTIONS: readonly NavItem<Section>[] = [
   { key: "overview", label: "Overview" },
   { key: "cleanup", label: "Clean up" },
   { key: "history", label: "History" },
+  { key: "settings", label: "Settings" },
 ];
 
 interface ViewProps {
   settings: Settings;
   updateSettings: (change: (s: Settings) => Settings) => Promise<void>;
+  replaceSettings: (s: Settings) => void;
 }
 
 const VIEWS: Record<Section, (props: ViewProps) => React.JSX.Element> = {
@@ -31,11 +35,13 @@ const VIEWS: Record<Section, (props: ViewProps) => React.JSX.Element> = {
   overview: OverviewView,
   cleanup: CleanupView,
   history: HistoryView,
+  settings: SettingsView,
 };
 
 export function App() {
   const { state, recheck } = useFullDiskAccess();
-  const { settings, update, error: settingsError } = useSettings();
+  const { settings, update, replace, error: settingsError } = useSettings();
+  const [volume, setVolume] = useState<VolumeStatus | null>(null);
   const [section, setSection] = useState<Section>("recents");
   const [build, setBuild] = useState<BuildInfo | null>(null);
 
@@ -45,6 +51,23 @@ export function App() {
       .then(setBuild)
       .catch(() => undefined);
   }, [settings?.allowRealDeleteInDebug]);
+
+  // Low-space banner: refresh on start, on window focus, and when thresholds change.
+  const lowPercent = settings?.alerts.lowPercent;
+  const criticalPercent = settings?.alerts.criticalPercent;
+  useEffect(() => {
+    const refresh = () => {
+      ipc
+        .getVolumeStatus()
+        .then(setVolume)
+        .catch(() => undefined);
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+    };
+  }, [lowPercent, criticalPercent]);
 
   if (state.phase === "loading") {
     return (
@@ -82,6 +105,30 @@ export function App() {
             Test build: deletes are simulated. Nothing is removed.
           </p>
         )}
+        {volume && volume.level !== "ok" && section !== "cleanup" && (
+          <div
+            role="alert"
+            className={`mx-3 mb-2 flex items-center gap-3 rounded-md border px-3 py-1.5 ${
+              volume.level === "critical"
+                ? "border-keep/60 text-keep"
+                : "border-review/60 text-review"
+            }`}
+          >
+            <span>
+              {volume.level === "critical" ? "Your disk is almost full" : "Disk space is low"}:{" "}
+              {formatBytes(volume.usage.availableBytes)} free ({Math.round(volume.freePercent)}%).
+            </span>
+            <button
+              type="button"
+              className="ml-auto rounded px-2 py-0.5 font-medium hover:bg-border"
+              onClick={() => {
+                setSection("cleanup");
+              }}
+            >
+              Free up space
+            </button>
+          </div>
+        )}
         {settingsError !== null && (
           <p role="alert" className="mx-3 mb-2 text-keep">
             {settingsError}
@@ -93,7 +140,7 @@ export function App() {
               Loading…
             </p>
           ) : (
-            <View settings={settings} updateSettings={update} />
+            <View settings={settings} updateSettings={update} replaceSettings={replace} />
           )}
         </div>
       </div>

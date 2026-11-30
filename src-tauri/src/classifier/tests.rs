@@ -116,7 +116,15 @@ fn bundled_rules_are_valid_and_unique() {
 #[test]
 fn suggests_caches_as_safe() {
     let e = env();
-    let cats = suggestions(&e.rules, &e.index, &e.guard, &e.home, now()).unwrap();
+    let cats = suggestions(
+        &e.rules,
+        &e.index,
+        &e.guard,
+        &e.home,
+        now(),
+        &HashSet::new(),
+    )
+    .unwrap();
     let build = category(&cats, "build-cache").unwrap();
     assert_eq!(build.level, Level::Safe);
     assert_eq!(
@@ -136,7 +144,15 @@ fn suggests_caches_as_safe() {
 #[test]
 fn node_modules_only_for_inactive_projects() {
     let e = env();
-    let cats = suggestions(&e.rules, &e.index, &e.guard, &e.home, now()).unwrap();
+    let cats = suggestions(
+        &e.rules,
+        &e.index,
+        &e.guard,
+        &e.home,
+        now(),
+        &HashSet::new(),
+    )
+    .unwrap();
     let nm = category(&cats, "node-modules-inactive").unwrap();
     assert_eq!(nm.level, Level::Review);
     assert_eq!(
@@ -149,7 +165,15 @@ fn node_modules_only_for_inactive_projects() {
 #[test]
 fn project_gradle_but_not_home_gradle() {
     let e = env();
-    let cats = suggestions(&e.rules, &e.index, &e.guard, &e.home, now()).unwrap();
+    let cats = suggestions(
+        &e.rules,
+        &e.index,
+        &e.guard,
+        &e.home,
+        now(),
+        &HashSet::new(),
+    )
+    .unwrap();
     assert_eq!(
         names(category(&cats, "project-gradle")),
         [e.home.join("Code/android/.gradle").to_string_lossy()]
@@ -159,7 +183,15 @@ fn project_gradle_but_not_home_gradle() {
 #[test]
 fn downloads_rules_and_no_double_listing() {
     let e = env();
-    let cats = suggestions(&e.rules, &e.index, &e.guard, &e.home, now()).unwrap();
+    let cats = suggestions(
+        &e.rules,
+        &e.index,
+        &e.guard,
+        &e.home,
+        now(),
+        &HashSet::new(),
+    )
+    .unwrap();
     assert_eq!(
         names(category(&cats, "installers")),
         [e.home.join("Downloads/Setup.dmg").to_string_lossy()]
@@ -190,7 +222,7 @@ fn large_old_file_rule_uses_size_and_age() {
         reason: "r".into(),
         restore: "r".into(),
     };
-    let cats = suggestions(&[rule], &e.index, &e.guard, &e.home, now()).unwrap();
+    let cats = suggestions(&[rule], &e.index, &e.guard, &e.home, now(), &HashSet::new()).unwrap();
     // Only old.pdf is both big enough and old; Setup.dmg and node_modules files are new.
     assert_eq!(
         names(category(&cats, "big")),
@@ -224,4 +256,17 @@ fn project_activity_ignores_caches_and_counts_git() {
     assert!(now() - old > 365 * DAY);
     write(&project.join(".git/HEAD"), 1); // recent git activity counts
     assert!(now() - project_last_activity(&project).unwrap() < DAY);
+}
+
+#[test]
+fn ignored_items_are_not_suggested() {
+    let e = env();
+    let ignored: HashSet<String> = [e
+        .home
+        .join("Downloads/Setup.dmg")
+        .to_string_lossy()
+        .into_owned()]
+    .into();
+    let cats = suggestions(&e.rules, &e.index, &e.guard, &e.home, now(), &ignored).unwrap();
+    assert!(category(&cats, "installers").is_none());
 }

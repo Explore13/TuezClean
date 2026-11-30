@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_SETTINGS } from "../test/fixtures";
 import { pathSegments } from "../components/PathBar";
 import { formatDate } from "../lib/format";
 import { IpcError, type DirListing, type FsEntry, type Location, type Settings } from "../lib/ipc";
@@ -66,13 +67,7 @@ vi.mock("../lib/ipc", async (importOriginal) => {
   return { ...actual, ipc: ipcMock };
 });
 
-const SETTINGS: Settings = {
-  pinnedFolders: [],
-  showHidden: false,
-  protectedPaths: [],
-  allowRealDeleteInDebug: false,
-  recents: { sort: "last_opened", descending: true, rangeDays: 7, group: "none" },
-};
+const SETTINGS: Settings = DEFAULT_SETTINGS;
 
 beforeEach(() => {
   vi.clearAllMocks();

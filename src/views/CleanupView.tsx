@@ -65,6 +65,11 @@ export function CleanupView({ settings, updateSettings }: Props) {
   }, [categories]);
   const selectedSize = [...selected].reduce((sum, p) => sum + (sizeOf.get(p) ?? 0), 0);
 
+  const ignore = (path: string) => {
+    toggle([path], false);
+    void updateSettings((s) => ({ ...s, ignoredPaths: [...s.ignoredPaths, path] })).then(load);
+  };
+
   const toggle = (paths: string[], on: boolean) => {
     setSelected((s) => {
       const next = new Set(s);
@@ -146,6 +151,7 @@ export function CleanupView({ settings, updateSettings }: Props) {
                   });
                 }}
                 onToggle={toggle}
+                onIgnore={ignore}
               />
             ))}
           </div>
@@ -202,12 +208,14 @@ function CategoryCard({
   expanded,
   onExpand,
   onToggle,
+  onIgnore,
 }: {
   category: Category;
   selected: Set<string>;
   expanded: boolean;
   onExpand: () => void;
   onToggle: (paths: string[], on: boolean) => void;
+  onIgnore: (path: string) => void;
 }) {
   const paths = useMemo(() => category.items.map((i) => i.path), [category.items]);
   const count = paths.filter((p) => selected.has(p)).length;
@@ -259,7 +267,12 @@ function CategoryCard({
             height={320}
             getKey={(i) => i.path}
             renderRow={(item) => (
-              <SuggestionRow item={item} checked={selected.has(item.path)} onToggle={onToggle} />
+              <SuggestionRow
+                item={item}
+                checked={selected.has(item.path)}
+                onToggle={onToggle}
+                onIgnore={onIgnore}
+              />
             )}
           />
         </div>
@@ -272,10 +285,12 @@ function SuggestionRow({
   item,
   checked,
   onToggle,
+  onIgnore,
 }: {
   item: Suggestion;
   checked: boolean;
   onToggle: (paths: string[], on: boolean) => void;
+  onIgnore: (path: string) => void;
 }) {
   return (
     <label className="flex h-full items-center gap-3 border-b border-border px-3 hover:bg-bg">
@@ -299,6 +314,17 @@ function SuggestionRow({
           : `Modified ${formatDate(item.modified)}`}
       </span>
       <span className="w-20 shrink-0 text-right tabular-nums">{formatBytes(item.size)}</span>
+      <button
+        type="button"
+        className="shrink-0 rounded px-2 py-0.5 text-[12px] text-muted hover:bg-border hover:text-text"
+        aria-label={`Ignore ${item.path}`}
+        title="Never suggest this again"
+        onClick={() => {
+          onIgnore(item.path);
+        }}
+      >
+        Ignore
+      </button>
     </label>
   );
 }

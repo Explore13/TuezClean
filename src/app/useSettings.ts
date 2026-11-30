@@ -37,5 +37,11 @@ export function useSettings() {
     [settings],
   );
 
-  return { settings, update, error };
+  /** Use a version already saved by the core (e.g. snooze, login item). */
+  const replace = useCallback((next: Settings) => {
+    setSettings(next);
+    setError(null);
+  }, []);
+
+  return { settings, update, replace, error };
 }

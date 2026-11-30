@@ -12,11 +12,12 @@ use tauri::{AppHandle, Emitter, Runtime};
 use crate::actions::delete::DeleteService;
 use crate::actions::log::ActionLog;
 use crate::actions::trash::SystemTrash;
-use crate::classifier::{self, Rule};
+use crate::classifier::{self, Category, Rule};
 use crate::error::{AppError, AppResult};
 use crate::files::browse::FolderSizes;
 use crate::files::watch::HomeWatch;
 use crate::index::{ChildStat, INDEX_FILE, IndexReader};
+use crate::monitor::MonitorHandle;
 use crate::platform::firmlinks::{DATA_VOLUME, DisplayPaths};
 use crate::safety::{Guard, SystemProbe};
 use crate::scan_job::{self, ScanOutcome};
@@ -50,6 +51,10 @@ pub struct AppState {
     pub rules: Vec<Rule>,
     /// Active Recents watcher while the Recents screen is open.
     pub recents_watch: Mutex<Option<HomeWatch>>,
+    /// Big-new-file watcher, alive for the app's lifetime.
+    pub big_file_watch: Mutex<Option<notify::RecommendedWatcher>>,
+    /// Set once the monitor starts; used to request immediate checks.
+    pub monitor: Mutex<Option<MonitorHandle>>,
     index_path: PathBuf,
     scan_root: PathBuf,
     display: DisplayPaths,
@@ -96,6 +101,8 @@ impl AppState {
             delete,
             rules: classifier::load_rules()?,
             recents_watch: Mutex::new(None),
+            big_file_watch: Mutex::new(None),
+            monitor: Mutex::new(None),
             index_path: data_dir.join(INDEX_FILE),
             scan_root,
             display,
@@ -126,6 +133,26 @@ impl AppState {
     /// Like `with_index` but an error when no scan exists (for queries on specific entries).
     pub fn require_index<T>(&self, f: impl FnOnce(&IndexReader) -> AppResult<T>) -> AppResult<T> {
         self.with_index(f)?.ok_or(AppError::NoIndex)
+    }
+
+    /// Cleanup suggestions from the last scan, minus ignored items. `None` without a scan.
+    pub fn suggestions(&self) -> AppResult<Option<Vec<Category>>> {
+        let ignored = self.settings.get().ignored_paths.into_iter().collect();
+        let guard = self
+            .delete
+            .guard
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.with_index(|index| {
+            classifier::suggestions(&self.rules, index, &guard, &self.home, unix_now(), &ignored)
+        })
+    }
+
+    /// Ask the monitor to refresh status and alerts now.
+    pub fn check_monitor(&self) {
+        if let Some(m) = lock(&self.monitor).as_ref() {
+            m.check_now();
+        }
     }
 
     /// Deletes are simulated in test builds unless explicitly allowed in settings.
@@ -210,6 +237,7 @@ impl AppState {
 
                 *lock(&state.reader) = None;
                 *lock(&state.running) = None;
+                state.check_monitor();
 
                 let finished = match result {
                     Ok(ScanOutcome::Completed) => ScanFinished::Completed,
