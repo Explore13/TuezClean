@@ -20,6 +20,7 @@ Read first: [SAFETY.md](SAFETY.md) → [CLAUDE.md](CLAUDE.md) → [PLAN.md](PLAN
 | Build the app only | `pnpm app:build` |
 | UI tests | `pnpm test` |
 | Rust tests | `cargo test --manifest-path src-tauri/Cargo.toml` |
+| Benchmark scan speed (read-only) | `cargo run --release --manifest-path src-tauri/Cargo.toml --example bench_scan -- <folder>` |
 | Regenerate icons | `python3 -I scripts/generate-icons.py assets && pnpm tauri icon assets/app-icon.png -o src-tauri/icons` |
 
 Built app: `src-tauri/target/release/bundle/macos/DiskPilot.app`

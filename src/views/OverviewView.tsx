@@ -1,0 +1,304 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useScan, type ScanController } from "../app/useScan";
+import { Breadcrumbs } from "../components/Breadcrumbs";
+import { Button } from "../components/Button";
+import { EntryList } from "../components/EntryList";
+import { Treemap, type TreemapNode } from "../components/Treemap";
+import { UsageBar } from "../components/UsageBar";
+import { formatBytes, formatCount, formatRelative } from "../lib/format";
+import {
+  ipc,
+  toIpcError,
+  type Crumb,
+  type EntryView,
+  type ScanSummary,
+  type VolumeUsage,
+} from "../lib/ipc";
+
+/** Children fetched per folder; the list is virtualized. */
+const CHILD_LIMIT = 2000;
+/** Largest items drawn individually in the map; the rest are grouped as "Other". */
+const MAP_ITEMS = 40;
+const LARGEST_FILES = 200;
+const OTHER_KEY = "other";
+
+interface FolderData {
+  entry: EntryView;
+  crumbs: Crumb[];
+  children: EntryView[];
+}
+
+type Tab = "contents" | "largest";
+
+export function OverviewView() {
+  const [usage, setUsage] = useState<VolumeUsage | null>(null);
+  /** undefined = still loading; null = no scan yet. */
+  const [summary, setSummary] = useState<ScanSummary | null | undefined>(undefined);
+  const [folderId, setFolderId] = useState<number | null>(null);
+  const [folder, setFolder] = useState<FolderData | null>(null);
+  const [largest, setLargest] = useState<EntryView[] | null>(null);
+  const [tab, setTab] = useState<Tab>("contents");
+  const [error, setError] = useState<string | null>(null);
+
+  const reportError = useCallback((err: unknown) => {
+    setError(toIpcError(err).message);
+  }, []);
+
+  const loadSummary = useCallback(() => {
+    ipc
+      .getScanSummary()
+      .then((s) => {
+        setSummary(s);
+        setFolderId(s?.rootId ?? null);
+        setFolder(null);
+        setLargest(null);
+      })
+      .catch(reportError);
+    ipc.getVolumeUsage().then(setUsage).catch(reportError);
+  }, [reportError]);
+
+  const scan = useScan(loadSummary);
+
+  useEffect(() => {
+    loadSummary();
+  }, [loadSummary]);
+
+  useEffect(() => {
+    if (folderId === null) return;
+    let stale = false;
+    Promise.all([
+      ipc.getEntry(folderId),
+      ipc.getAncestors(folderId),
+      ipc.getChildren(folderId, CHILD_LIMIT),
+    ])
+      .then(([entry, crumbs, children]) => {
+        if (!stale) setFolder({ entry, crumbs, children });
+      })
+      .catch((err: unknown) => {
+        if (!stale) reportError(err);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [folderId, reportError]);
+
+  useEffect(() => {
+    if (tab !== "largest" || largest !== null || !summary) return;
+    let stale = false;
+    ipc
+      .getLargestFiles(LARGEST_FILES)
+      .then((files) => {
+        if (!stale) setLargest(files);
+      })
+      .catch((err: unknown) => {
+        if (!stale) reportError(err);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [tab, largest, summary, reportError]);
+
+  const openFolder = useCallback((id: number) => {
+    setError(null);
+    setFolderId(id);
+    setTab("contents");
+  }, []);
+
+  const reveal = useCallback(
+    (entry: EntryView) => {
+      ipc.revealInFinder(entry.id).catch(reportError);
+    },
+    [reportError],
+  );
+
+  const mapNodes = useMemo(() => (folder ? buildMapNodes(folder) : []), [folder]);
+
+  return (
+    <main className="flex h-full min-h-0 flex-col gap-4 overflow-hidden p-6 pt-2">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-64 flex-1">
+          <h1 className="mb-3 text-lg font-semibold">Overview</h1>
+          {usage ? <UsageBar usage={usage} /> : <p className="text-muted">Reading disk…</p>}
+        </div>
+        <ScanPanel scan={scan} summary={summary ?? null} />
+      </header>
+
+      {(error ?? scan.error) !== null && (
+        <p role="alert" className="rounded-md border border-keep/40 px-3 py-2 text-keep">
+          {error ?? scan.error}
+        </p>
+      )}
+      {scan.lastResult?.status === "cancelled" && (
+        <p role="status" className="text-muted">
+          Scan cancelled. Previous results are kept.
+        </p>
+      )}
+      {scan.lastResult?.status === "failed" && (
+        <p role="alert" className="text-keep">
+          {scan.lastResult.message}
+        </p>
+      )}
+
+      {summary === null && !scan.running && (
+        <section className="flex flex-1 flex-col items-center justify-center text-center">
+          <h2 className="text-base font-semibold">See what uses your space</h2>
+          <p className="mt-1 max-w-sm text-muted">
+            DiskPilot reads only sizes and dates. Nothing is changed. The first scan of a full disk
+            can take a minute.
+          </p>
+          <Button variant="primary" className="mt-4" onClick={() => void scan.start()}>
+            Scan this Mac
+          </Button>
+        </section>
+      )}
+
+      {summary && folder && (
+        <>
+          <Breadcrumbs crumbs={folder.crumbs} onSelect={openFolder} />
+          <Treemap
+            nodes={mapNodes}
+            onOpen={(key) => {
+              openFolder(Number(key));
+            }}
+          />
+          <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface">
+            <div className="flex items-center gap-1 border-b border-border p-1.5" role="tablist">
+              <TabButton
+                active={tab === "contents"}
+                onClick={() => {
+                  setTab("contents");
+                }}
+              >
+                This folder ({formatCount(folder.children.length)})
+              </TabButton>
+              <TabButton
+                active={tab === "largest"}
+                onClick={() => {
+                  setTab("largest");
+                }}
+              >
+                Largest files
+              </TabButton>
+              <span className="ml-auto pr-2 text-muted">
+                {tab === "contents"
+                  ? `${formatBytes(folder.entry.size)} · ${formatCount(folder.entry.fileCount)} files`
+                  : `Top ${formatCount(LARGEST_FILES)} on this Mac`}
+              </span>
+            </div>
+            <div className="min-h-0 flex-1">
+              {tab === "contents" ? (
+                <EntryList
+                  label="Folder contents"
+                  entries={folder.children}
+                  shareOf={folder.entry.size}
+                  onOpen={(e) => {
+                    openFolder(e.id);
+                  }}
+                  onReveal={reveal}
+                  emptyText="This folder is empty."
+                />
+              ) : largest === null ? (
+                <p className="p-4 text-muted">Loading…</p>
+              ) : (
+                <EntryList
+                  label="Largest files"
+                  entries={largest}
+                  shareOf={summary.totalSize}
+                  onReveal={reveal}
+                  emptyText="No files found."
+                />
+              )}
+            </div>
+          </section>
+        </>
+      )}
+    </main>
+  );
+}
+
+function buildMapNodes(folder: FolderData): TreemapNode[] {
+  const shown = folder.children.slice(0, MAP_ITEMS).filter((c) => c.size > 0);
+  const nodes: TreemapNode[] = shown.map((c) => ({
+    key: String(c.id),
+    label: c.name,
+    size: c.size,
+    openable: c.isDir && !c.otherVolume,
+    kind: c.isDir ? "folder" : "file",
+    title: `${c.path}\n${formatBytes(c.size)}`,
+  }));
+  const shownTotal = shown.reduce((s, c) => s + c.size, 0);
+  const rest = folder.entry.size - shownTotal;
+  const restCount = folder.children.length - shown.length;
+  if (rest > 0 && restCount > 0) {
+    nodes.push({
+      key: OTHER_KEY,
+      label: `${formatCount(restCount)} more`,
+      size: rest,
+      openable: false,
+      kind: "other",
+      title: `${formatCount(restCount)} smaller items\n${formatBytes(rest)}`,
+    });
+  }
+  return nodes;
+}
+
+function TabButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={`rounded-md px-2.5 py-1 ${active ? "bg-bg font-medium" : "text-muted hover:text-text"}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function ScanPanel({ scan, summary }: { scan: ScanController; summary: ScanSummary | null }) {
+  if (scan.running) {
+    const p = scan.progress;
+    return (
+      <div className="w-80 rounded-lg border border-border bg-surface p-3" role="status">
+        <div className="flex items-center justify-between">
+          <span className="font-medium">Scanning…</span>
+          <Button onClick={() => void scan.cancel()}>Cancel</Button>
+        </div>
+        <p className="mt-1 text-muted tabular-nums">
+          {p ? `${formatCount(p.files)} files · ${formatBytes(p.bytes)}` : "Starting…"}
+        </p>
+        {p && p.currentPath !== "" && (
+          <p
+            className="truncate text-[11px] text-muted"
+            style={{ direction: "rtl", textAlign: "left" }}
+            title={p.currentPath}
+          >
+            <bdi>{p.currentPath}</bdi>
+          </p>
+        )}
+      </div>
+    );
+  }
+  if (summary === null) return null;
+  return (
+    <div className="flex w-80 items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3">
+      <div className="min-w-0">
+        <p className="font-medium">Last scan {formatRelative(summary.finishedAt)}</p>
+        <p className="text-muted">
+          {formatCount(summary.fileCount)} files
+          {summary.errorCount > 0 && ` · ${formatCount(summary.errorCount)} folders not readable`}
+        </p>
+      </div>
+      <Button onClick={() => void scan.start()}>Rescan</Button>
+    </div>
+  );
+}

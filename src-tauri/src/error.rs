@@ -13,6 +13,33 @@ pub enum AppError {
 
     #[error("File system error: {0}")]
     Io(#[from] std::io::Error),
+
+    #[error("Index database error: {0}")]
+    Database(#[from] rusqlite::Error),
+
+    #[error("The index is damaged ({0}). Run a new scan.")]
+    CorruptIndex(String),
+
+    #[error("No scan yet. Run a scan first.")]
+    NoIndex,
+
+    #[error("Item {0} is no longer in the index. Run a new scan.")]
+    EntryNotFound(i64),
+
+    #[error("A scan is already running.")]
+    ScanRunning,
+
+    #[error("Scan failed: {0}")]
+    Scan(String),
+
+    #[error("Could not read disk capacity: {0}")]
+    Volume(String),
+
+    #[error("{0} no longer exists. Run a new scan.")]
+    PathMissing(String),
+
+    #[error("Could not show the item in Finder: {0}")]
+    Reveal(String),
 }
 
 impl AppError {
@@ -21,6 +48,15 @@ impl AppError {
         match self {
             Self::SystemSettings(_) => "system_settings",
             Self::Io(_) => "io",
+            Self::Database(_) => "database",
+            Self::CorruptIndex(_) => "corrupt_index",
+            Self::NoIndex => "no_index",
+            Self::EntryNotFound(_) => "entry_not_found",
+            Self::ScanRunning => "scan_running",
+            Self::Scan(_) => "scan",
+            Self::Volume(_) => "volume",
+            Self::PathMissing(_) => "path_missing",
+            Self::Reveal(_) => "reveal",
         }
     }
 }

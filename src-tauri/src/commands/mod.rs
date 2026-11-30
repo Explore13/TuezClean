@@ -2,4 +2,7 @@
 //! No business logic lives here.
 
 pub mod app;
+pub mod finder;
+pub mod index;
 pub mod permissions;
+pub mod scan;

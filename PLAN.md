@@ -54,10 +54,10 @@ Decided 30 Nov 2026: **Tauri 2** (Rust core + React/TypeScript UI). Not Swift.
 | Package manager | **pnpm** | Already installed |
 | Minimum OS | **macOS 26+** | No legacy code paths |
 | App shape | **Menu bar (tray) app** + main window on demand | Always available, small footprint |
-| Scanner | Parallel directory walk in Rust (rayon work-stealing), `lstat` per entry, never follows symlinks | Fastest metadata read; safe |
+| Scanner | Parallel directory walk in Rust (rayon work-stealing), `lstat` per entry, never follows symlinks, never opens file contents, stays on one volume. Scans the Data volume (`/System/Volumes/Data`) and shows Finder paths via `/usr/share/firmlinks` | Fastest metadata read; safe; no double counting |
 | Sizes | Allocated size = `st_blocks × 512` (handles sparse files); hard links counted once (dev+inode) | Matches what deleting actually frees |
 | Live updates | **FSEvents** via `notify` crate | Re-scan only changed folders |
-| Index storage | **SQLite** via `rusqlite` (bundled) in `~/Library/Application Support/DiskPilot` | Fast queries, instant app start |
+| Index storage | **SQLite** via `rusqlite` (bundled) in `~/Library/Application Support/dev.diskpilot.desktop/index.sqlite`; each scan writes a temp file then atomically replaces it | Fast queries, instant app start |
 | "Last used" / Recents | Spotlight via built-in `/usr/bin/mdfind` (+ `mdfind -live`) | No extra dependency, live updates |
 | Move to Trash | `NSFileManager trashItemAtURL` (via `objc2-foundation`) — returns the Trash location, enabling exact undo | Native Trash behaviour + undo |
 | Free space | `NSURLVolumeAvailableCapacityForImportantUsageKey` (via `objc2-foundation`) | Matches Finder / About This Mac |

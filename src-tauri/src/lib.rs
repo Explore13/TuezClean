@@ -2,11 +2,27 @@
 
 mod commands;
 mod error;
+mod index;
 mod permissions;
+mod platform;
+mod scan_job;
+mod scanner;
+mod state;
 mod tray;
 
-use tauri::WindowEvent;
+use std::sync::Arc;
+
+use tauri::{Manager, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
+
+/// Re-exports for integration tests in `tests/`. Not used by the app.
+#[doc(hidden)]
+pub mod testing {
+    pub use crate::index::IndexReader;
+    pub use crate::platform::firmlinks::DisplayPaths;
+    pub use crate::scan_job::{ScanOutcome, run_scan};
+    pub use crate::scanner::ScanProgress;
+}
 
 /// Passed by the login item so a login launch stays in the menu bar without opening the window.
 const BACKGROUND_ARG: &str = "--background";
@@ -27,11 +43,24 @@ pub fn run() {
             commands::app::relaunch_app,
             commands::permissions::get_full_disk_access_status,
             commands::permissions::open_full_disk_access_settings,
+            commands::scan::start_scan,
+            commands::scan::cancel_scan,
+            commands::scan::get_scan_state,
+            commands::scan::get_volume_usage,
+            commands::index::get_scan_summary,
+            commands::index::get_entry,
+            commands::index::get_children,
+            commands::index::get_ancestors,
+            commands::index::get_largest_files,
+            commands::finder::reveal_in_finder,
         ])
         .setup(|app| {
             // Menu bar app: no Dock icon.
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            let data_dir = app.path().app_data_dir()?;
+            app.manage(Arc::new(state::AppState::new(&data_dir)?));
 
             tray::create(app.handle())?;
 

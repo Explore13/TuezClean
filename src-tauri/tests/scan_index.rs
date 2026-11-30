@@ -1,0 +1,185 @@
+//! End-to-end: scan a fixture tree into a real index, then query it.
+//! Everything happens inside temporary folders.
+
+use std::fs;
+use std::path::Path;
+
+use diskpilot_lib::testing::{DisplayPaths, IndexReader, ScanOutcome, ScanProgress, run_scan};
+
+fn write_file(path: &Path, bytes: usize) {
+    fs::write(path, vec![1u8; bytes]).unwrap();
+}
+
+struct Fixture {
+    _tree: tempfile::TempDir,
+    _data: tempfile::TempDir,
+    root: std::path::PathBuf,
+    index: std::path::PathBuf,
+}
+
+fn scanned_fixture() -> Fixture {
+    let tree = tempfile::tempdir().unwrap();
+    let root = tree.path().to_path_buf();
+    fs::create_dir_all(root.join("projects/app/node_modules/pkg")).unwrap();
+    fs::create_dir_all(root.join("photos")).unwrap();
+    write_file(
+        &root.join("projects/app/node_modules/pkg/index.js"),
+        900_000,
+    );
+    write_file(&root.join("projects/app/main.rs"), 2_000);
+    write_file(&root.join("photos/big.jpg"), 3_000_000);
+    write_file(&root.join("photos/small.jpg"), 50_000);
+    write_file(&root.join("notes with spaces & ü.txt"), 1_234);
+
+    let data = tempfile::tempdir().unwrap();
+    let index = data.path().join("index.sqlite");
+    let progress = ScanProgress::default();
+    let outcome = run_scan(&root, "Fixture", &index, &progress).unwrap();
+    assert_eq!(outcome, ScanOutcome::Completed);
+    Fixture {
+        _tree: tree,
+        _data: data,
+        root,
+        index,
+    }
+}
+
+fn reader(f: &Fixture) -> IndexReader {
+    IndexReader::open(&f.index, DisplayPaths::identity())
+        .unwrap()
+        .expect("index exists")
+}
+
+#[test]
+fn summary_reflects_the_scan() {
+    let f = scanned_fixture();
+    let summary = reader(&f).summary().unwrap();
+    assert_eq!(summary.root_display, "Fixture");
+    assert_eq!(summary.file_count, 5);
+    assert_eq!(summary.error_count, 0);
+    assert!(summary.finished_at >= summary.started_at);
+    assert!(summary.total_size >= 3_000_000);
+}
+
+#[test]
+fn children_are_sorted_largest_first_with_full_paths() {
+    let f = scanned_fixture();
+    let r = reader(&f);
+    let root_id = r.summary().unwrap().root_id;
+    let children = r.children(root_id, 100).unwrap();
+    let names: Vec<&str> = children.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["photos", "projects", "notes with spaces & ü.txt"]);
+    assert!(children.windows(2).all(|w| w[0].size >= w[1].size));
+    let photos = &children[0];
+    assert!(photos.is_dir);
+    assert_eq!(photos.path, f.root.join("photos").to_string_lossy());
+    assert_eq!(photos.file_count, 2);
+}
+
+#[test]
+fn limit_is_respected() {
+    let f = scanned_fixture();
+    let r = reader(&f);
+    let root_id = r.summary().unwrap().root_id;
+    assert_eq!(r.children(root_id, 1).unwrap().len(), 1);
+}
+
+#[test]
+fn real_path_rebuilds_exact_path_for_unusual_names() {
+    let f = scanned_fixture();
+    let r = reader(&f);
+    let root_id = r.summary().unwrap().root_id;
+    let notes = r
+        .children(root_id, 100)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.name.starts_with("notes"))
+        .unwrap();
+    let real = r.real_path(notes.id).unwrap();
+    assert_eq!(real, f.root.join("notes with spaces & ü.txt"));
+    assert!(real.exists());
+}
+
+#[test]
+fn largest_files_are_global_and_ordered() {
+    let f = scanned_fixture();
+    let files = reader(&f).largest_files(3).unwrap();
+    let names: Vec<&str> = files.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["big.jpg", "index.js", "small.jpg"]);
+    assert!(files.iter().all(|e| !e.is_dir));
+    assert_eq!(
+        files[1].path,
+        f.root
+            .join("projects/app/node_modules/pkg/index.js")
+            .to_string_lossy()
+    );
+}
+
+#[test]
+fn ancestors_run_from_root_to_entry() {
+    let f = scanned_fixture();
+    let r = reader(&f);
+    let index_js = r.largest_files(2).unwrap().into_iter().nth(1).unwrap();
+    let crumbs: Vec<String> = r
+        .ancestors(index_js.id)
+        .unwrap()
+        .into_iter()
+        .map(|c| c.name)
+        .collect();
+    assert_eq!(
+        crumbs,
+        [
+            "Fixture",
+            "projects",
+            "app",
+            "node_modules",
+            "pkg",
+            "index.js"
+        ]
+    );
+}
+
+#[test]
+fn unknown_ids_are_errors() {
+    let f = scanned_fixture();
+    let r = reader(&f);
+    assert!(r.entry(999_999).is_err());
+    assert!(r.real_path(999_999).is_err());
+}
+
+#[test]
+fn missing_index_opens_as_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let opened =
+        IndexReader::open(&dir.path().join("nope.sqlite"), DisplayPaths::identity()).unwrap();
+    assert!(opened.is_none());
+}
+
+#[test]
+fn rescan_replaces_index_atomically() {
+    let f = scanned_fixture();
+    write_file(&f.root.join("photos/new.jpg"), 10_000);
+    let progress = ScanProgress::default();
+    run_scan(&f.root, "Fixture", &f.index, &progress).unwrap();
+    assert_eq!(reader(&f).summary().unwrap().file_count, 6);
+    assert!(
+        !f.index.with_extension("sqlite.tmp").exists(),
+        "temp index left behind"
+    );
+}
+
+#[test]
+fn cancelled_scan_keeps_previous_index() {
+    let f = scanned_fixture();
+    write_file(&f.root.join("photos/new.jpg"), 10_000);
+    let progress = ScanProgress::default();
+    progress.cancel();
+    let outcome = run_scan(&f.root, "Fixture", &f.index, &progress).unwrap();
+    assert_eq!(outcome, ScanOutcome::Cancelled);
+    assert_eq!(
+        reader(&f).summary().unwrap().file_count,
+        5,
+        "old index must survive"
+    );
+    assert!(!f.index.with_extension("sqlite.tmp").exists());
+}
