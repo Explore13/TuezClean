@@ -6,6 +6,7 @@ mod cleaners;
 mod commands;
 mod duplicates;
 mod error;
+mod explainer;
 mod files;
 mod index;
 mod monitor;
@@ -92,6 +93,9 @@ pub fn run() {
             commands::organize::search_files,
             commands::organize::get_organize_plan,
             commands::organize::apply_moves,
+            commands::smart::get_trend,
+            commands::smart::explain_folder,
+            commands::smart::get_ollama_models,
             commands::settings::get_settings,
             commands::settings::save_settings,
         ])

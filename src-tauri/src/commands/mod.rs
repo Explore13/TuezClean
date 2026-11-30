@@ -13,3 +13,4 @@ pub mod organize;
 pub mod permissions;
 pub mod scan;
 pub mod settings;
+pub mod smart;

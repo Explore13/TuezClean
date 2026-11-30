@@ -132,6 +132,8 @@ export interface Settings {
   alerts: AlertPrefs;
   openAtLogin: boolean;
   ignoredPaths: string[];
+  aiEnabled: boolean;
+  aiModel: string;
   recents: {
     sort: RecentsSort;
     descending: boolean;
@@ -349,6 +351,18 @@ export interface MoveResult {
   message: string | null;
 }
 
+export interface TrendPoint {
+  time: number;
+  totalBytes: number;
+  availableBytes: number;
+}
+
+export interface Explanation {
+  level: Level | null;
+  text: string;
+  model: string;
+}
+
 export type ScanFinished =
   { status: "completed" } | { status: "cancelled" } | { status: "failed"; message: string };
 
@@ -438,6 +452,10 @@ export const ipc = {
   searchFiles: (request: SearchRequest) =>
     call<SearchHit[] | null>("search_files", { request: { ...request, limit: 0 } }),
   getOrganizePlan: () => call<OrganizePlan>("get_organize_plan"),
+  getTrend: () => call<TrendPoint[]>("get_trend"),
+  explainFolder: (path: string, size: number | null) =>
+    call<Explanation>("explain_folder", { path, size }),
+  getOllamaModels: () => call<DevCleanup["ollama"]>("get_ollama_models"),
   applyMoves: (moves: { from: string; to: string }[]) =>
     call<MoveResult[]>("apply_moves", { moves }),
   findDriveMatches: () => call<DriveReport | null>("find_drive_matches"),

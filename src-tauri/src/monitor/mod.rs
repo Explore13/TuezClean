@@ -3,6 +3,7 @@
 //! event driven (FSEvents). Decisions live in `rules` and are unit-tested.
 
 pub mod rules;
+pub mod trend;
 
 use std::collections::HashSet;
 use std::os::macos::fs::MetadataExt as MacMetadataExt;
@@ -135,6 +136,9 @@ fn check<R: Runtime>(app: &AppHandle<R>, state: &AppState, state_path: &Path) {
     let totals = cleanup_totals(state);
 
     crate::tray::set_status(app, &status_lines(&usage, totals));
+    if let Some(dir) = state_path.parent() {
+        trend::record(&dir.join(trend::TREND_FILE), &usage, now);
+    }
 
     if let Some(level) = rules::space_alert(&usage, &prefs, &mut ms, now) {
         let free = format!("{:.0}%", rules::free_percent(&usage));

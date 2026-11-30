@@ -3,6 +3,9 @@ import { useScan, type ScanController } from "../app/useScan";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { Button } from "../components/Button";
 import { ConfirmDeleteFlow } from "../components/ConfirmDeleteFlow";
+import { Modal } from "../components/Modal";
+import { SafetyDot } from "../components/SafetyDot";
+import { TrendChart } from "../components/TrendChart";
 import { EntryList } from "../components/EntryList";
 import { Treemap, type TreemapNode } from "../components/Treemap";
 import { UsageBar } from "../components/UsageBar";
@@ -12,6 +15,9 @@ import {
   toIpcError,
   type Crumb,
   type EntryView,
+  type Explanation,
+  type Settings,
+  type TrendPoint,
   type ScanSummary,
   type VolumeUsage,
 } from "../lib/ipc";
@@ -31,7 +37,7 @@ interface FolderData {
 
 type Tab = "contents" | "largest";
 
-export function OverviewView() {
+export function OverviewView({ settings }: { settings?: Settings }) {
   const [usage, setUsage] = useState<VolumeUsage | null>(null);
   /** undefined = still loading; null = no scan yet. */
   const [summary, setSummary] = useState<ScanSummary | null | undefined>(undefined);
@@ -41,6 +47,12 @@ export function OverviewView() {
   const [tab, setTab] = useState<Tab>("contents");
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string[] | null>(null);
+  const [trend, setTrend] = useState<TrendPoint[]>([]);
+  const [explaining, setExplaining] = useState<{
+    entry: EntryView;
+    result: Explanation | null;
+    error: string | null;
+  } | null>(null);
   /** Paths removed since the last scan; hidden locally until the next scan. */
   const [removed, setRemoved] = useState<Set<string>>(new Set());
 
@@ -60,6 +72,10 @@ export function OverviewView() {
       })
       .catch(reportError);
     ipc.getVolumeUsage().then(setUsage).catch(reportError);
+    ipc
+      .getTrend()
+      .then(setTrend)
+      .catch(() => undefined);
   }, [reportError]);
 
   const scan = useScan(loadSummary);
@@ -132,6 +148,20 @@ export function OverviewView() {
   const trash = useCallback((entry: EntryView) => {
     setDeleting([entry.path]);
   }, []);
+  const explain = useCallback((entry: EntryView) => {
+    setExplaining({ entry, result: null, error: null });
+    ipc
+      .explainFolder(entry.path, entry.size)
+      .then((result) => {
+        setExplaining((cur) => (cur?.entry.id === entry.id ? { ...cur, result } : cur));
+      })
+      .catch((err: unknown) => {
+        setExplaining((cur) =>
+          cur?.entry.id === entry.id ? { ...cur, error: toIpcError(err).message } : cur,
+        );
+      });
+  }, []);
+  const aiOn = settings?.aiEnabled ?? false;
 
   return (
     <main className="flex h-full min-h-0 flex-col gap-4 overflow-hidden p-6 pt-2">
@@ -139,6 +169,9 @@ export function OverviewView() {
         <div className="min-w-64 flex-1">
           <h1 className="mb-3 text-lg font-semibold">Overview</h1>
           {usage ? <UsageBar usage={usage} /> : <p className="text-muted">Reading disk…</p>}
+          <div className="mt-3">
+            <TrendChart points={trend} />
+          </div>
         </div>
         <ScanPanel scan={scan} summary={summary ?? null} />
       </header>
@@ -222,6 +255,7 @@ export function OverviewView() {
                   }}
                   onReveal={reveal}
                   onTrash={trash}
+                  {...(aiOn ? { onExplain: explain } : {})}
                   emptyText="This folder is empty."
                 />
               ) : visibleLargest === null ? (
@@ -239,6 +273,52 @@ export function OverviewView() {
             </div>
           </section>
         </>
+      )}
+      {explaining && (
+        <Modal
+          key="explain"
+          title={`What is ${explaining.entry.name}?`}
+          onClose={() => {
+            setExplaining(null);
+          }}
+          footer={
+            <Button
+              data-autofocus
+              onClick={() => {
+                setExplaining(null);
+              }}
+            >
+              Close
+            </Button>
+          }
+        >
+          <p
+            className="selectable mb-2 truncate text-[12px] text-muted"
+            title={explaining.entry.path}
+          >
+            {explaining.entry.path}
+          </p>
+          {explaining.error !== null ? (
+            <p role="alert" className="text-keep">
+              {explaining.error}
+            </p>
+          ) : explaining.result === null ? (
+            <p role="status" className="text-muted">
+              Asking your local AI model…
+            </p>
+          ) : (
+            <>
+              <p className="flex items-start gap-2">
+                {explaining.result.level !== null && <SafetyDot level={explaining.result.level} />}
+                <span>{explaining.result.text}</span>
+              </p>
+              <p className="mt-3 text-[11px] text-muted">
+                Suggestion from {explaining.result.model} on this Mac (only names and sizes were
+                shared). DiskPilot’s safety rules still decide what can be removed.
+              </p>
+            </>
+          )}
+        </Modal>
       )}
       {deleting && (
         <ConfirmDeleteFlow

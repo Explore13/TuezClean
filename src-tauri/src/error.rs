@@ -70,6 +70,9 @@ pub enum AppError {
 
     #[error("Cleanup tool failed: {0}")]
     Cleaner(String),
+
+    #[error("Ask AI: {0}")]
+    Explainer(String),
 }
 
 impl AppError {
@@ -97,6 +100,7 @@ impl AppError {
             Self::Rules(_) => "rules",
             Self::LoginItem(_) => "login_item",
             Self::Cleaner(_) => "cleaner",
+            Self::Explainer(_) => "explainer",
         }
     }
 }

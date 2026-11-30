@@ -196,6 +196,10 @@ export function SettingsView({ settings, updateSettings, replaceSettings }: Prop
           />
         </Section>
 
+        <Section title="Ask AI (on this Mac)">
+          <AiSettings settings={settings} updateSettings={updateSettings} />
+        </Section>
+
         <Section title="Google Drive">
           <p className="text-muted">
             DiskPilot uses your local Google Drive folder (Drive for desktop) — no sign-in, nothing
@@ -253,6 +257,60 @@ export function SettingsView({ settings, updateSettings, replaceSettings }: Prop
         {build && <p className="text-[12px] text-muted">DiskPilot {build.version}</p>}
       </div>
     </main>
+  );
+}
+
+function AiSettings({ settings, updateSettings }: Pick<Props, "settings" | "updateSettings">) {
+  const [models, setModels] = useState<string[] | null>(null);
+  const [reason, setReason] = useState<string | null>(null);
+  useEffect(() => {
+    ipc
+      .getOllamaModels()
+      .then((s) => {
+        setModels(s.models.map((m) => m.name));
+        setReason(s.available ? null : s.unavailableReason);
+      })
+      .catch(() => {
+        setModels([]);
+      });
+  }, []);
+  return (
+    <>
+      <p className="mb-2 text-muted">
+        Explains unknown folders using Ollama on this Mac. Only folder paths and the names and sizes
+        of items inside are shared with it — never file contents, and nothing leaves your Mac.
+      </p>
+      <Check
+        label="Show “Explain” on folders"
+        checked={settings.aiEnabled}
+        onChange={(v) => {
+          void updateSettings((s) => ({ ...s, aiEnabled: v }));
+        }}
+      />
+      <div
+        className={`ml-6 mt-1 flex items-center gap-2 ${settings.aiEnabled ? "" : "pointer-events-none opacity-50"}`}
+      >
+        <span>Model</span>
+        <select
+          aria-label="AI model"
+          className="h-7 rounded-md border border-border bg-surface px-1.5"
+          value={settings.aiModel}
+          onChange={(e) => {
+            const model = e.target.value;
+            void updateSettings((s) => ({ ...s, aiModel: model }));
+          }}
+        >
+          <option value="">Choose a model</option>
+          {(models ?? []).map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+        {models === null && <span className="text-muted">Checking Ollama…</span>}
+        {reason !== null && <span className="text-[12px] text-review">{reason}</span>}
+      </div>
+    </>
   );
 }
 

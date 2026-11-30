@@ -71,6 +71,10 @@ pub struct Settings {
     pub open_at_login: bool,
     /// Suggestions the user chose to ignore forever.
     pub ignored_paths: Vec<String>,
+    /// "Ask AI" with the local Ollama server (off by default).
+    pub ai_enabled: bool,
+    /// Ollama model used for explanations.
+    pub ai_model: String,
 }
 
 impl Settings {
@@ -104,6 +108,9 @@ impl Settings {
             ));
         }
         self.alerts.validate().map_err(AppError::InvalidSettings)?;
+        if self.ai_model.len() > 200 || self.ai_model.contains(char::is_whitespace) {
+            return Err(AppError::InvalidSettings("invalid model name".into()));
+        }
         if self.ignored_paths.len() > 5_000 {
             return Err(AppError::InvalidSettings("too many ignored items".into()));
         }

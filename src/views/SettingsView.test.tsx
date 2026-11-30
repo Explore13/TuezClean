@@ -11,6 +11,13 @@ const ipcMock = vi.hoisted(() => ({
   snoozeAlerts: vi.fn<(days: number) => Promise<Settings>>(),
   setOpenAtLogin: vi.fn<(enabled: boolean) => Promise<Settings>>(),
   sendTestAlert: vi.fn<() => Promise<null>>(),
+  getOllamaModels: vi.fn<
+    () => Promise<{
+      available: boolean;
+      unavailableReason: string | null;
+      models: { name: string; sizeText: string; size: number | null; modified: string }[];
+    }>
+  >(),
 }));
 
 vi.mock("../lib/ipc", async (importOriginal) => {
@@ -27,6 +34,11 @@ beforeEach(() => {
   });
   ipcMock.getBuildInfo.mockResolvedValue({ debug: false, dryRun: false, version: "0.1.0" });
   ipcMock.sendTestAlert.mockResolvedValue(null);
+  ipcMock.getOllamaModels.mockResolvedValue({
+    available: true,
+    unavailableReason: null,
+    models: [{ name: "qwen3.5:latest", sizeText: "6.6 GB", size: 6_600_000_000, modified: "" }],
+  });
 });
 
 function renderView(settings: Settings = DEFAULT_SETTINGS) {
@@ -136,5 +148,19 @@ describe("SettingsView", () => {
     ipcMock.getBuildInfo.mockResolvedValue({ debug: true, dryRun: true, version: "0.1.0" });
     renderView();
     expect(await screen.findByRole("region", { name: "Test build" })).toBeInTheDocument();
+  });
+
+  it("turns on Ask AI and picks a local model", async () => {
+    const { update } = renderView();
+    const section = await screen.findByRole("region", { name: "Ask AI (on this Mac)" });
+    expect(section).toHaveTextContent("never file contents");
+    await userEvent.click(within(section).getByRole("checkbox", { name: /Explain/ }));
+    expect(lastChange(update)?.aiEnabled).toBe(true);
+    await within(section).findByRole("option", { name: "qwen3.5:latest" });
+    await userEvent.selectOptions(
+      within(section).getByRole("combobox", { name: "AI model" }),
+      "qwen3.5:latest",
+    );
+    expect(lastChange(update)?.aiModel).toBe("qwen3.5:latest");
   });
 });

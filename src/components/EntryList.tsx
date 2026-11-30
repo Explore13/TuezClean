@@ -14,6 +14,8 @@ interface Props {
   onOpen?: (entry: EntryView) => void;
   onReveal: (entry: EntryView) => void;
   onTrash: (entry: EntryView) => void;
+  /** Shown for folders when Ask AI is on. */
+  onExplain?: (entry: EntryView) => void;
   emptyText: string;
   label: string;
 }
@@ -28,6 +30,7 @@ export function EntryList({
   onOpen,
   onReveal,
   onTrash,
+  onExplain,
   emptyText,
   label,
 }: Props) {
@@ -137,6 +140,18 @@ export function EntryList({
                 >
                   {copiedId === entry.id ? "Copied" : "Copy path"}
                 </button>
+                {onExplain && entry.isDir && (
+                  <button
+                    type="button"
+                    className="rounded px-2 py-0.5 text-[12px] text-muted hover:bg-border hover:text-text"
+                    onClick={() => {
+                      onExplain(entry);
+                    }}
+                    aria-label={`Explain ${entry.name}`}
+                  >
+                    Explain
+                  </button>
+                )}
                 <button
                   type="button"
                   className="rounded px-2 py-0.5 text-[12px] text-muted hover:bg-border hover:text-keep"

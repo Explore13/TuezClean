@@ -19,6 +19,8 @@
   --dp-review: #c98a00;
   --dp-keep: #d64545;
   --dp-focus: #2b6cb0;
+  /* Chart line: validated with the dataviz palette checker (light surface). */
+  --dp-chart: #2b6cb0;
   color-scheme: light dark;
 }
 
@@ -37,6 +39,8 @@
     --dp-review: #e5ab2e;
     --dp-keep: #ef6a6a;
     --dp-focus: #74abe8;
+    /* Validated for the dark surface (lightness band 0.48–0.67). */
+    --dp-chart: #4a8bd6;
   }
 }
 
@@ -54,6 +58,7 @@
   --color-review: var(--dp-review);
   --color-keep: var(--dp-keep);
   --color-focus: var(--dp-focus);
+  --color-chart: var(--dp-chart);
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }

@@ -10,6 +10,7 @@ import type {
   ScanSummary,
   VolumeUsage,
 } from "../lib/ipc";
+import { DEFAULT_SETTINGS } from "../test/fixtures";
 import { OverviewView } from "./OverviewView";
 
 function entry(partial: Partial<EntryView> & Pick<EntryView, "id" | "name">): EntryView {
@@ -91,6 +92,14 @@ const ipcMock = vi.hoisted(() => ({
   cancelScan: vi.fn<() => Promise<null>>(),
   onScanProgress: vi.fn<(h: (p: ScanProgress) => void) => Promise<() => void>>(),
   onScanFinished: vi.fn<(h: (f: ScanFinished) => void) => Promise<() => void>>(),
+  getTrend: vi.fn<() => Promise<{ time: number; totalBytes: number; availableBytes: number }[]>>(),
+  explainFolder:
+    vi.fn<
+      (
+        p: string,
+        s: number | null,
+      ) => Promise<{ level: "safe" | null; text: string; model: string }>
+    >(),
 }));
 
 vi.mock("../lib/ipc", async (importOriginal) => {
@@ -123,6 +132,7 @@ function setupIndex() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  ipcMock.getTrend.mockResolvedValue([]);
   delete handlers.progress;
   delete handlers.finished;
   ipcMock.getVolumeUsage.mockResolvedValue({
@@ -291,5 +301,43 @@ describe("cache folders", () => {
     if (!row) return;
     expect(within(row).getByText("Cache")).toBeInTheDocument();
     expect(within(row).queryByRole("button", { name: "node_modules" })).not.toBeInTheDocument();
+  });
+});
+
+describe("smart extras", () => {
+  it("shows free-space history with a table view", async () => {
+    setupIndex();
+    ipcMock.getTrend.mockResolvedValue([
+      { time: 1_800_000_000, totalBytes: 1_000_000_000_000, availableBytes: 300_000_000_000 },
+      { time: 1_800_086_400, totalBytes: 1_000_000_000_000, availableBytes: 280_000_000_000 },
+    ]);
+    render(<OverviewView />);
+    const chart = await screen.findByRole("figure", { name: "Free space over time" });
+    expect(chart).toHaveTextContent("now 280 GB");
+    await userEvent.click(within(chart).getByRole("button", { name: "Show as table" }));
+    expect(within(chart).getByRole("table")).toHaveTextContent("300 GB");
+  });
+
+  it("explains a folder only when Ask AI is on", async () => {
+    setupIndex();
+    ipcMock.explainFolder.mockResolvedValue({
+      level: "safe",
+      text: "Build cache.",
+      model: "qwen3.5:latest",
+    });
+    const { unmount } = render(<OverviewView />);
+    await screen.findByRole("list", { name: "Folder contents" });
+    expect(screen.queryByRole("button", { name: "Explain Users" })).not.toBeInTheDocument();
+    unmount();
+    render(
+      <OverviewView
+        settings={{ ...DEFAULT_SETTINGS, aiEnabled: true, aiModel: "qwen3.5:latest" }}
+      />,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Explain Users" }));
+    expect(ipcMock.explainFolder).toHaveBeenCalledWith("/Users", 7_000_000);
+    const dialog = await screen.findByRole("dialog", { name: "What is Users?" });
+    expect(await within(dialog).findByText("Build cache.")).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("only names and sizes were shared");
   });
 });

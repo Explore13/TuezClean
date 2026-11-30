@@ -17,5 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   openAtLogin: false,
   ignoredPaths: [],
+  aiEnabled: false,
+  aiModel: "",
   recents: { sort: "last_opened", descending: true, rangeDays: 7, group: "none" },
 };
