@@ -25,8 +25,11 @@ TuezClean is not signed by Apple (no Apple Developer account), so people who dow
 
 ## 2. Build the DMG
 
+`VERSION` is read from `package.json`, so it always matches the app. (Don't put a `#` comment on the same line as a command: zsh doesn't treat it as a comment by default.)
+
 ```sh
-VERSION=0.1.0   # change for each release
+VERSION=$(node -p "require('./package.json').version")
+echo "Version: $VERSION"
 
 pnpm app:build
 
@@ -62,7 +65,7 @@ Before the first push, check that `PLAN.md` and `CLAUDE.md` hold nothing you wan
 ### Each release
 
 ```sh
-VERSION=0.1.0
+VERSION=$(node -p "require('./package.json').version")
 
 git push
 gh release create v$VERSION ~/Desktop/TuezClean-$VERSION-arm64.dmg \
