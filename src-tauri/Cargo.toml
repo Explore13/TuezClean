@@ -2,6 +2,7 @@
 name = "tuezclean"
 version = "0.1.0"
 description = "Storage insight and safe cleanup for macOS"
+license = "MIT"
 edition = "2024"
 rust-version = "1.100"
 publish = false

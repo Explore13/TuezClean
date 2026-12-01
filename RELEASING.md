@@ -45,13 +45,19 @@ The build is **Apple silicon only** (`arm64`). Intel Macs are not supported.
 
 ### One time
 
+The repo already exists: https://github.com/Explore13/TuezClean (it holds only the `LICENSE` commit made on GitHub).
+
 ```sh
 brew install gh
 gh auth login                                   # GitHub.com → HTTPS → browser login
-gh repo create TuezClean --public --source . --push
+
+git remote add origin https://github.com/Explore13/TuezClean.git
+git fetch origin
+git merge origin/main --allow-unrelated-histories -m "Merge GitHub repo"   # joins the LICENSE commit; same file, no conflict
+git push -u origin main
 ```
 
-Before a public push, choose a license (add a `LICENSE` file) and check that `PLAN.md` and `CLAUDE.md` hold nothing you want to keep private.
+Before the first push, check that `PLAN.md` and `CLAUDE.md` hold nothing you want to keep private.
 
 ### Each release
 

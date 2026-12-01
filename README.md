@@ -15,6 +15,7 @@
   <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-blue">
   <img alt="Rust" src="https://img.shields.io/badge/core-Rust-blue">
   <img alt="React 19" src="https://img.shields.io/badge/UI-React%2019-blue">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue">
   <img alt="App size" src="https://img.shields.io/badge/app%20size-~7%20MB-blue">
 </p>
 
@@ -170,4 +171,4 @@ Agent and coding rules for this repository are in [CLAUDE.md](CLAUDE.md).
 
 ## License
 
-Not chosen yet.
+[MIT](LICENSE) © 2026 Surya Ghosh
