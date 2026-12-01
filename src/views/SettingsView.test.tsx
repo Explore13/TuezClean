@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { BuildInfo, Settings, VolumeStatus } from "../lib/ipc";
+import type { AiProvider, BuildInfo, Settings, VolumeStatus } from "../lib/ipc";
 import { DEFAULT_SETTINGS } from "../test/fixtures";
 import { SettingsView } from "./SettingsView";
 
@@ -11,6 +11,10 @@ const ipcMock = vi.hoisted(() => ({
   snoozeAlerts: vi.fn<(days: number) => Promise<Settings>>(),
   setOpenAtLogin: vi.fn<(enabled: boolean) => Promise<Settings>>(),
   sendTestAlert: vi.fn<() => Promise<null>>(),
+  getAiKeys: vi.fn<() => Promise<AiProvider[]>>(),
+  setAiKey: vi.fn<(provider: AiProvider, key: string) => Promise<null>>(),
+  deleteAiKey: vi.fn<(provider: AiProvider) => Promise<null>>(),
+  testAi: vi.fn<(provider: AiProvider, model: string) => Promise<string>>(),
   getOllamaModels: vi.fn<
     () => Promise<{
       available: boolean;
@@ -34,6 +38,10 @@ beforeEach(() => {
   });
   ipcMock.getBuildInfo.mockResolvedValue({ debug: false, dryRun: false, version: "0.1.0" });
   ipcMock.sendTestAlert.mockResolvedValue(null);
+  ipcMock.getAiKeys.mockResolvedValue([]);
+  ipcMock.setAiKey.mockResolvedValue(null);
+  ipcMock.deleteAiKey.mockResolvedValue(null);
+  ipcMock.testAi.mockResolvedValue("gpt-5-mini");
   ipcMock.getOllamaModels.mockResolvedValue({
     available: true,
     unavailableReason: null,
@@ -152,7 +160,7 @@ describe("SettingsView", () => {
 
   it("turns on Ask AI and picks a local model", async () => {
     const { update } = renderView();
-    const section = await screen.findByRole("region", { name: "Ask AI (on this Mac)" });
+    const section = await screen.findByRole("region", { name: "Ask AI" });
     expect(section).toHaveTextContent("never file contents");
     await userEvent.click(within(section).getByRole("checkbox", { name: /Explain/ }));
     expect(lastChange(update)?.aiEnabled).toBe(true);
@@ -162,6 +170,80 @@ describe("SettingsView", () => {
       "qwen3.5:latest",
     );
     expect(lastChange(update)?.aiModel).toBe("qwen3.5:latest");
+  });
+
+  it("switches to a cloud provider", async () => {
+    const { update } = renderView({ ...DEFAULT_SETTINGS, aiEnabled: true });
+    const section = await screen.findByRole("region", { name: "Ask AI" });
+    await userEvent.selectOptions(
+      within(section).getByRole("combobox", { name: "AI provider" }),
+      "openai",
+    );
+    expect(lastChange(update)?.aiProvider).toBe("openai");
+  });
+
+  it("saves a cloud API key, tests it, and keeps the key out of settings", async () => {
+    const { update } = renderView({ ...DEFAULT_SETTINGS, aiEnabled: true, aiProvider: "openai" });
+    const section = await screen.findByRole("region", { name: "Ask AI" });
+    expect(section).toHaveTextContent("Keychain");
+    const status = within(section).getByRole("status", { name: "OpenAI status" });
+    await waitFor(() => {
+      expect(status).toHaveTextContent("No API key saved yet.");
+    });
+    expect(within(section).getByRole("button", { name: "Test" })).toBeDisabled();
+
+    await userEvent.type(within(section).getByLabelText("OpenAI API key"), "sk-test-123");
+    await userEvent.click(within(section).getByRole("button", { name: "Save key" }));
+    expect(ipcMock.setAiKey).toHaveBeenCalledWith("openai", "sk-test-123");
+    await waitFor(() => {
+      expect(status).toHaveTextContent("API key saved in Keychain.");
+    });
+    expect(within(section).getByLabelText("OpenAI API key")).toHaveValue("");
+    expect(JSON.stringify(update.mock.calls.map((c) => c[0](DEFAULT_SETTINGS)))).not.toContain(
+      "sk-test-123",
+    );
+
+    await userEvent.click(within(section).getByRole("button", { name: "Test" }));
+    expect(ipcMock.testAi).toHaveBeenCalledWith("openai", "");
+    await waitFor(() => {
+      expect(status).toHaveTextContent("Works · gpt-5-mini answered.");
+    });
+  });
+
+  it("stores a custom cloud model per provider", async () => {
+    ipcMock.getAiKeys.mockResolvedValue(["anthropic"]);
+    const { update } = renderView({
+      ...DEFAULT_SETTINGS,
+      aiEnabled: true,
+      aiProvider: "anthropic",
+    });
+    const section = await screen.findByRole("region", { name: "Ask AI" });
+    const input = within(section).getByLabelText("Anthropic Claude model");
+    expect(input).toHaveAttribute("placeholder", "claude-haiku-5-5");
+    await userEvent.type(input, "claude-sonnet-5-5{Enter}");
+    expect(lastChange(update)?.aiModels).toEqual({ anthropic: "claude-sonnet-5-5" });
+    await userEvent.click(within(section).getByRole("button", { name: "Remove key" }));
+    expect(ipcMock.deleteAiKey).toHaveBeenCalledWith("anthropic");
+  });
+
+  it("shows an error when the provider rejects the test", async () => {
+    ipcMock.getAiKeys.mockResolvedValue(["gemini"]);
+    ipcMock.testAi.mockRejectedValue({
+      kind: "explainer",
+      message: "Ask AI: Google Gemini did not accept the API key. Check it in Settings.",
+    });
+    renderView({ ...DEFAULT_SETTINGS, aiEnabled: true, aiProvider: "gemini" });
+    const section = await screen.findByRole("region", { name: "Ask AI" });
+    const test = within(section).getByRole("button", { name: "Test" });
+    await waitFor(() => {
+      expect(test).toBeEnabled();
+    });
+    await userEvent.click(test);
+    await waitFor(() => {
+      expect(
+        within(section).getByRole("status", { name: "Google Gemini status" }),
+      ).toHaveTextContent("did not accept the API key");
+    });
   });
 
   it("checks whether Ollama is running", async () => {

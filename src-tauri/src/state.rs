@@ -230,7 +230,7 @@ impl AppState {
 
         let state = Arc::clone(self);
         std::thread::Builder::new()
-            .name("diskpilot-scan".into())
+            .name("tuezclean-scan".into())
             .spawn(move || {
                 let ticker_progress = Arc::clone(&progress);
                 let ticker_app = app.clone();
@@ -309,7 +309,7 @@ impl FolderSizes for IndexFolderSizes<'_> {
     }
 }
 
-/// DiskPilot's own locations, which the guard protects: its data folder and its app bundle.
+/// TuezClean's own locations, which the guard protects: its data folder and its app bundle.
 fn own_locations(data_dir: &Path) -> Vec<PathBuf> {
     let mut own = vec![data_dir.to_path_buf()];
     if let Ok(exe) = std::env::current_exe()

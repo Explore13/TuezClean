@@ -1,5 +1,5 @@
 [package]
-name = "diskpilot"
+name = "tuezclean"
 version = "0.1.0"
 description = "Storage insight and safe cleanup for macOS"
 edition = "2024"
@@ -7,7 +7,7 @@ rust-version = "1.100"
 publish = false
 
 [lib]
-name = "diskpilot_lib"
+name = "tuezclean_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [profile.release]
@@ -32,6 +32,7 @@ objc2 = "0.6.5"
 objc2-foundation = "0.3.2"
 rayon = "1.12.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+security-framework = "3.7.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tauri = { version = "2.13", features = ["tray-icon", "image-png"] }

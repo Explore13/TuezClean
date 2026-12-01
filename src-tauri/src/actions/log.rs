@@ -117,7 +117,7 @@ impl ActionLog {
         let original = PathBuf::from(&entry.original_path);
         if !Path::new(&trash).exists() {
             return Err(AppError::Undo(if entry.method == Method::Move {
-                "it is no longer where DiskPilot moved it".into()
+                "it is no longer where TuezClean moved it".into()
             } else {
                 "it is no longer in the Trash (the Trash may have been emptied)".into()
             }));

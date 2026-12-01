@@ -1,4 +1,4 @@
-//! DiskPilot core.
+//! TuezClean core.
 
 mod actions;
 mod classifier;
@@ -9,6 +9,7 @@ mod error;
 mod explainer;
 mod files;
 mod index;
+mod migrate;
 mod monitor;
 mod organizer;
 mod permissions;
@@ -97,6 +98,10 @@ pub fn run() {
             commands::smart::get_trend,
             commands::smart::explain_item,
             commands::smart::get_ollama_models,
+            commands::smart::get_ai_keys,
+            commands::smart::set_ai_key,
+            commands::smart::delete_ai_key,
+            commands::smart::test_ai,
             commands::settings::get_settings,
             commands::settings::save_settings,
         ])
@@ -106,6 +111,11 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             let data_dir = app.path().app_data_dir()?;
+            match migrate::copy_legacy_data(&data_dir) {
+                Ok(0) => {}
+                Ok(n) => log::info!("copied {n} files from the previous app name"),
+                Err(err) => log::warn!("could not copy data from the previous app name: {err}"),
+            }
             let home = app.path().home_dir()?;
             let app_state = Arc::new(state::AppState::new(&data_dir, home)?);
             app.manage(Arc::clone(&app_state));
@@ -137,8 +147,8 @@ pub fn run() {
         .run(tauri::generate_context!());
 
     if let Err(err) = result {
-        log::error!("DiskPilot failed to start: {err}");
-        eprintln!("DiskPilot failed to start: {err}");
+        log::error!("TuezClean failed to start: {err}");
+        eprintln!("TuezClean failed to start: {err}");
         std::process::exit(1);
     }
 }

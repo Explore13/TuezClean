@@ -74,6 +74,6 @@ mod tests {
 
     #[test]
     fn missing_path_is_an_error_not_a_crash() {
-        assert!(volume_usage(Path::new("/definitely/not/here/diskpilot")).is_err());
+        assert!(volume_usage(Path::new("/definitely/not/here/tuezclean")).is_err());
     }
 }

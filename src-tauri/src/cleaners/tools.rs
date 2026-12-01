@@ -83,7 +83,7 @@ mod tests {
     fn finds_system_tools_and_rejects_paths_in_names() {
         let home = tempfile::tempdir().unwrap();
         assert!(find_tool("ls", home.path()).is_some());
-        assert!(find_tool("diskpilot-no-such-tool", home.path()).is_none());
+        assert!(find_tool("tuezclean-no-such-tool", home.path()).is_none());
         assert!(find_tool("../bin/ls", home.path()).is_none());
     }
 
@@ -93,11 +93,11 @@ mod tests {
         for v in ["v18.20.0", "v24.16.0", "v22.1.0"] {
             let bin = home.path().join(format!(".nvm/versions/node/{v}/bin"));
             std::fs::create_dir_all(&bin).unwrap();
-            let tool = bin.join("diskpilot-fake-npm");
+            let tool = bin.join("tuezclean-fake-npm");
             std::fs::write(&tool, "#!/bin/sh\n").unwrap();
             std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let found = find_tool("diskpilot-fake-npm", home.path()).unwrap();
+        let found = find_tool("tuezclean-fake-npm", home.path()).unwrap();
         assert!(
             found.to_string_lossy().contains("v24.16.0"),
             "{}",
@@ -106,7 +106,7 @@ mod tests {
 
         let plain = home.path().join(".local/bin");
         std::fs::create_dir_all(&plain).unwrap();
-        std::fs::write(plain.join("diskpilot-not-exec"), "x").unwrap();
-        assert!(find_tool("diskpilot-not-exec", home.path()).is_none());
+        std::fs::write(plain.join("tuezclean-not-exec"), "x").unwrap();
+        assert!(find_tool("tuezclean-not-exec", home.path()).is_none());
     }
 }

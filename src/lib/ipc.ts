@@ -124,6 +124,20 @@ export type RecentsSort =
   "last_opened" | "modified" | "created" | "added" | "name" | "size" | "kind";
 export type RecentsGroup = "none" | "day" | "kind" | "folder";
 
+export type AiProvider = "ollama" | "gemini" | "openai" | "anthropic" | "grok";
+
+/** Cloud providers: label shown in Settings and the small, fast default model. */
+export const CLOUD_AI: {
+  id: Exclude<AiProvider, "ollama">;
+  label: string;
+  defaultModel: string;
+}[] = [
+  { id: "gemini", label: "Google Gemini", defaultModel: "gemini-flash-lite-latest" },
+  { id: "openai", label: "OpenAI", defaultModel: "gpt-5-mini" },
+  { id: "anthropic", label: "Anthropic Claude", defaultModel: "claude-haiku-5-5" },
+  { id: "grok", label: "xAI Grok", defaultModel: "grok-4-fast-non-reasoning" },
+];
+
 export interface Settings {
   pinnedFolders: string[];
   showHidden: boolean;
@@ -134,6 +148,8 @@ export interface Settings {
   ignoredPaths: string[];
   aiEnabled: boolean;
   aiModel: string;
+  aiProvider: AiProvider;
+  aiModels: Partial<Record<AiProvider, string>>;
   recents: {
     sort: RecentsSort;
     descending: boolean;
@@ -366,6 +382,7 @@ export interface Explanation {
   unaffected: string;
   restore: string;
   model: string;
+  provider: AiProvider;
 }
 
 export interface ItemExplanation {
@@ -470,6 +487,10 @@ export const ipc = {
   explainItem: (path: string, size: number | null) =>
     call<ItemExplanation>("explain_item", { path, size }),
   getOllamaModels: () => call<DevCleanup["ollama"]>("get_ollama_models"),
+  getAiKeys: () => call<AiProvider[]>("get_ai_keys"),
+  setAiKey: (provider: AiProvider, key: string) => call<null>("set_ai_key", { provider, key }),
+  deleteAiKey: (provider: AiProvider) => call<null>("delete_ai_key", { provider }),
+  testAi: (provider: AiProvider, model: string) => call<string>("test_ai", { provider, model }),
   applyMoves: (moves: { from: string; to: string }[]) =>
     call<MoveResult[]>("apply_moves", { moves }),
   findDriveMatches: (refresh = false) =>

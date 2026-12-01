@@ -6,7 +6,10 @@ use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
+use std::collections::BTreeMap;
+
 use crate::error::{AppError, AppResult};
+use crate::explainer::provider::{AiProvider, valid_model};
 use crate::monitor::rules::AlertPrefs;
 
 pub const SETTINGS_FILE: &str = "settings.json";
@@ -67,7 +70,7 @@ pub struct Settings {
     /// Test builds only: perform real deletes instead of simulating them.
     pub allow_real_delete_in_debug: bool,
     pub alerts: AlertPrefs,
-    /// Start DiskPilot (in the menu bar) when you log in.
+    /// Start TuezClean (in the menu bar) when you log in.
     pub open_at_login: bool,
     /// Suggestions the user chose to ignore forever.
     pub ignored_paths: Vec<String>,
@@ -75,6 +78,24 @@ pub struct Settings {
     pub ai_enabled: bool,
     /// Ollama model used for explanations.
     pub ai_model: String,
+    /// Who answers "Explain": Ollama on this Mac (default) or a cloud provider.
+    pub ai_provider: AiProvider,
+    /// Model chosen per cloud provider; a missing entry means the provider's default.
+    pub ai_models: BTreeMap<AiProvider, String>,
+}
+
+impl Settings {
+    /// The model for the chosen provider (Ollama: `ai_model`; cloud: chosen or default).
+    pub fn active_model(&self) -> &str {
+        if !self.ai_provider.is_cloud() {
+            return &self.ai_model;
+        }
+        self.ai_models
+            .get(&self.ai_provider)
+            .map(String::as_str)
+            .filter(|m| !m.is_empty())
+            .unwrap_or_else(|| self.ai_provider.default_model())
+    }
 }
 
 impl Settings {
@@ -108,7 +129,14 @@ impl Settings {
             ));
         }
         self.alerts.validate().map_err(AppError::InvalidSettings)?;
-        if self.ai_model.len() > 200 || self.ai_model.contains(char::is_whitespace) {
+        if !self.ai_model.is_empty() && !valid_model(&self.ai_model) {
+            return Err(AppError::InvalidSettings("invalid model name".into()));
+        }
+        if self
+            .ai_models
+            .iter()
+            .any(|(p, m)| !p.is_cloud() || (!m.is_empty() && !valid_model(m)))
+        {
             return Err(AppError::InvalidSettings("invalid model name".into()));
         }
         if self.ignored_paths.len() > 5_000 {

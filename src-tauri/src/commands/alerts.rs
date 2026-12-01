@@ -72,7 +72,7 @@ pub fn set_open_at_login<R: Runtime>(
 pub fn send_test_alert<R: Runtime>(app: AppHandle<R>) {
     monitor::notify(
         &app,
-        "DiskPilot alerts are on",
+        "TuezClean alerts are on",
         "You will be told here when space runs low.",
     );
 }

@@ -358,7 +358,7 @@ mod tests {
             id: "x",
             title: "X tool",
             description: "",
-            tool: "diskpilot-no-such-tool",
+            tool: "tuezclean-no-such-tool",
             args: &["clean"],
             measure: vec![],
             ready_check: None,

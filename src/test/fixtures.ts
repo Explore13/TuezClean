@@ -19,5 +19,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ignoredPaths: [],
   aiEnabled: false,
   aiModel: "",
+  aiProvider: "ollama",
+  aiModels: {},
   recents: { sort: "last_opened", descending: true, rangeDays: 7, group: "none" },
 };

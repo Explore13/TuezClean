@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DiskPilot",
+  "productName": "TuezClean",
   "version": "0.1.0",
-  "identifier": "dev.diskpilot.desktop",
+  "identifier": "dev.tuezclean.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "DiskPilot",
+        "title": "TuezClean",
         "width": 1100,
         "height": 720,
         "minWidth": 860,

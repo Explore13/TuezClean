@@ -1,438 +1,538 @@
-# DiskPilot architecture
+# TuezClean — system design
 
-How DiskPilot is built, how each feature works end to end, and the optimizations that keep it small and fast.
+How TuezClean works inside, step by step and feature by feature: how it stores and indexes data, how it decides what to suggest, how it stops itself from deleting anything important, what happens when the disk changes, how it avoids deadlocks and races, what it costs in CPU, RAM and disk, and why it is fast.
 
-Related documents: [SAFETY.md](../SAFETY.md) (safety contract, highest priority), [PLAN.md](../PLAN.md) (product plan and phases), [README.md](../README.md).
+Related: [SAFETY.md](../SAFETY.md) (the safety contract), [PLAN.md](../PLAN.md) (product plan), [README.md](../README.md), [RELEASING.md](../RELEASING.md).
 
 ---
 
-## 1. Big picture
+## 1. The system in one paragraph
 
-DiskPilot is a Tauri 2 app: a **Rust core** does all disk work, and a **React 19 + TypeScript UI** runs in the system WebView (WKWebView). There is no bundled browser engine and no Node runtime in the shipped app, so the app is about 7 MB.
+TuezClean takes a **snapshot** of the disk (a full scan that reads only file metadata, never contents), stores it in a **single-table SQLite index** with folder sizes already added up, and answers almost every screen from that index in milliseconds. Things that must be current — folder listings, Recents, free space, and above all **every delete** — read the live disk instead. All destructive work goes through one **guard** that re-checks the real disk right before acting. The optional AI only *explains*; it never decides what can be deleted.
+
+### Real numbers (this Mac, 1 TB SSD, Nov 2026)
+
+| What | Value |
+|------|-------|
+| Items indexed (files + folders) | 2,663,773 (341,246 folders) |
+| Full scan of the whole Mac | 43 s |
+| Index size on disk | 237 MB (about 89 bytes per item) |
+| App size | 7.2 MB (one 7.1 MB binary with the UI inside) |
+| UI code shipped | 368 KB JavaScript + 22 KB CSS |
+| Delete safety snapshot (all running apps + open files) | about 0.18 s, once per delete |
+| Folders the scan could not read (protected by macOS) | 236, listed in the app |
+
+---
+
+## 2. Big picture
 
 ```mermaid
-flowchart LR
-  subgraph UI["UI (React 19, TypeScript, Tailwind 4)"]
-    Views["views/*"] --> Comps["components/*"]
-    Views --> IPC["lib/ipc.ts<br/>(only Tauri client)"]
+flowchart TB
+  User((User)) --> UI
+  subgraph App["TuezClean.app (one process + the system WebView)"]
+    UI["UI<br/>React in WKWebView"] -- "typed commands / events" --> Core
+    subgraph Core["Rust core"]
+      Scan["Scanner<br/>(parallel, metadata only)"]
+      Index[("SQLite index<br/>snapshot of the disk")]
+      Live["Live readers<br/>folder listing, Spotlight, FSEvents"]
+      Brain["Decision layer<br/>rules.json, duplicates, organizer"]
+      Guard{{"Safety guard<br/>single choke point"}}
+      Act["Actions<br/>Trash, moves, undo log"]
+      Mon["Monitor<br/>free space, alerts, trend"]
+      AI["Explainer<br/>Ollama or cloud AI"]
+    end
   end
-  IPC -- "invoke() / events" --> Cmd["commands/*<br/>(thin IPC layer)"]
-  subgraph Core["Rust core (src-tauri/src)"]
-    Cmd --> State["AppState"]
-    State --> Scanner["scanner + scan_job"]
-    State --> Index["index (SQLite)"]
-    State --> Guard["safety::Guard"]
-    State --> Delete["actions (delete, trash, moves, log)"]
-    State --> Classifier["classifier (rules.json)"]
-    State --> Files["files (browse, recents, spotlight, watch)"]
-    State --> Dup["duplicates (+ Drive)"]
-    State --> Monitor["monitor (alerts, trend)"]
-    State --> Cleaners["cleaners (dev tools, Ollama)"]
-    State --> Organizer["organizer"]
-    State --> Explainer["explainer (local Ollama)"]
-    Delete --> Guard
-    Organizer --> Guard
-  end
-  Scanner --> Disk[("Disk<br/>/System/Volumes/Data")]
-  Files --> Disk
-  Index --> DB[("index.sqlite")]
-  Explainer --> Ollama["Ollama<br/>127.0.0.1:11434"]
+  Scan --> Index
+  Index --> Brain
+  Brain --> UI
+  Live --> UI
+  Act --> Guard
+  Guard --> Disk[("Disk")]
+  Scan --> Disk
+  Live --> Disk
+  Act --> Disk
+  AI -. "names + sizes only" .-> Ollama["Ollama on this Mac"]
+  AI -. "HTTPS, opt-in" .-> Cloud["Gemini / OpenAI / Claude / Grok"]
+  Mon --> Notif["macOS notifications<br/>menu bar"]
 ```
 
-### Layers
+Two kinds of data, on purpose:
 
-| Layer | Folder | Rule |
-|-------|--------|------|
-| Views | `src/views` | One screen each. State and layout only; no direct Tauri calls. |
-| Components | `src/components` | Shared building blocks (table, modal, confirm flows, treemap, chart). |
-| UI library | `src/lib` | `ipc.ts` is the **only** place that calls Tauri. Pure helpers (formatting, treemap layout, row building) are unit-tested. |
-| Commands | `src-tauri/src/commands` | Validate input, call a service, return typed results. No business logic. |
-| Services | `src-tauri/src/*` | All logic. Free of Tauri where possible so they can be tested directly. |
-| Platform | `src-tauri/src/platform` | Everything that touches macOS Foundation (firmlinks, volume capacity). |
+| Kind | Source | Used for | Why |
+|------|--------|----------|-----|
+| **Snapshot** | SQLite index from the last scan | Overview map, biggest items, folder sizes, search, suggestions, duplicates | Adding up 2.6 M files takes 43 s; reading the answer from the index takes milliseconds |
+| **Live** | The disk right now | Folder listings, Recents, free space, alerts, **every delete and move** | Must be correct now; the snapshot may be minutes or days old |
 
-Design principles: single responsibility per module, dependencies passed in (the guard's runtime probe and the Trash back-end are traits, so tests use fakes), and rules as data (`resources/rules.json`) instead of code.
+The rule that makes this safe: **the snapshot can only make a suggestion; only live checks can allow an action.**
 
 ---
 
-## 2. Repository layout
+## 3. Runtime model: processes and threads
 
-```
-DiskPilot/
-├── src/                      React UI
-│   ├── app/                  App shell, sidebar, hooks (useScan, useSettings, useFullDiskAccess)
-│   ├── views/                Recents, Files, Overview, Cleanup (+ DevTools, Keep), Duplicates,
-│   │                         Search, Organize, History, Settings, FullDiskAccess
-│   ├── components/           FileTable, VirtualRows, Modal, ConfirmDeleteFlow, ConfirmCommandFlow,
-│   │                         ExplainDialog, ExplanationPanel, Treemap, TrendChart, PathBar, …
-│   ├── lib/                  ipc.ts, format.ts, treemap.ts, fileRows.ts, duplicateSelection.ts
-│   └── styles/index.css      Design tokens (light and dark)
-├── src-tauri/
-│   ├── src/
-│   │   ├── lib.rs            Plugins, commands, tray, monitor start-up
-│   │   ├── state.rs          AppState shared by all commands
-│   │   ├── scan_job.rs       One full scan: walker threads + writer thread + atomic swap
-│   │   ├── scanner/          Parallel metadata-only walker
-│   │   ├── index/            SQLite schema, bulk writer, read queries
-│   │   ├── safety/           Guard, protected locations, runtime probe (ps / lsof)
-│   │   ├── actions/          Delete service, Trash, organizer moves, action log (undo)
-│   │   ├── classifier/       rules.json → cleanup suggestions and safety levels
-│   │   ├── files/            Live folder listing, Recents, Spotlight, FSEvents watcher, open/reveal
-│   │   ├── duplicates/       Duplicate files, Google Drive matching, byte comparison
-│   │   ├── monitor/          Free-space checks, alerts, digest, trend
-│   │   ├── cleaners/         Developer-tool clean commands, Ollama models
-│   │   ├── organizer/        Tidy-up proposals, empty and nested folders
-│   │   ├── explainer/        Local AI explanations over HTTP to 127.0.0.1
-│   │   ├── platform/         Firmlinks, volume capacity
-│   │   ├── commands/         Tauri command handlers
-│   │   ├── settings.rs       User preferences
-│   │   ├── permissions.rs    Full Disk Access check
-│   │   └── tray.rs           Menu bar icon and menu
-│   ├── resources/rules.json  Cleanup rules (data, not code)
-│   ├── examples/bench_scan   Read-only scan benchmark
-│   └── tests/                Integration tests (temporary folders only)
-├── scripts/                  gates.sh, build-app.sh, generate-icons.py
-└── assets/                   App and tray icons
-```
+TuezClean is one process. The UI runs in macOS's own WebView (WKWebView), which macOS hosts in a few helper processes. There is no bundled browser and no Node.js at runtime.
+
+| Thread / process | Lives | Does | Normally |
+|------------------|-------|------|----------|
+| Main thread | Always | Window, menu bar icon, events | Idle |
+| Command threads (async pool) | Per request | Answer UI commands (queries, explain, delete) | Idle |
+| Monitor thread | Always | Checks free space every 30 min, sends alerts, records trend | Asleep |
+| FSEvents watchers (2) | Always | Recents changes, big new files in your home folder | Asleep; woken by macOS |
+| Scan pool (rayon, one per CPU core) | During a scan | Walks folders in parallel | Not running |
+| Index writer thread | During a scan | Writes rows to SQLite | Not running |
+| Progress ticker | During a scan | Sends progress to the UI every 200 ms | Not running |
+| Child processes | Seconds | `ps`, `lsof` (delete checks), `mdfind`/`mdls` (Recents), tool cleaners, `ollama`, `curl` (cloud AI) | Not running |
+
+When nothing is happening, TuezClean has **no polling loops**: every background thread is asleep, waiting on a timer or on macOS file events.
 
 ---
 
-## 3. App lifecycle
+## 4. Storage design
 
-1. `main.rs` calls `lib::run()`.
-2. Plugins are registered: `log`, `notification`, `autostart` (open at login with a `--background` flag).
-3. The app becomes an **Accessory** app: menu bar icon, no Dock icon.
-4. `AppState` is created with the app data folder (`~/Library/Application Support/dev.diskpilot.desktop`). It opens the last index if one exists, so screens show data instantly without rescanning.
-5. The tray icon is created. Left click opens the window; right click shows **Open** / **Quit DiskPilot**.
-6. The background monitor thread starts (first check after 20 s, then every 30 minutes).
-7. Closing the window hides it; the app keeps running in the menu bar.
-8. Without Full Disk Access, the UI shows the onboarding screen. The check opens `/Library/Application Support/com.apple.TCC/TCC.db`, which only processes with Full Disk Access can read (macOS has no public API for this).
+### 4.1 Where things live
 
-### Files in the data folder
+Data folder: `~/Library/Application Support/dev.tuezclean.desktop/`
 
-| File | Contents | How it is written |
-|------|----------|-------------------|
-| `index.sqlite` | The file index from the last completed scan | Built in a temp file, then renamed over the old one |
-| `settings.json` | Preferences (alerts, ignored and protected paths, AI model, pinned folders) | Temp file + rename |
-| `actions.json` | Action log for History and undo (kept 30 days) | Temp file + rename |
-| `monitor.json` | Alert state (last alert, snooze, digest time) | Temp file + rename |
-| `trend.json` | One free-space sample per day, kept 366 days | Temp file + rename |
+| File | Holds | Size | Written how |
+|------|-------|------|-------------|
+| `index.sqlite` | Disk snapshot | ~89 B per item (237 MB here) | Built in a temp file, then renamed over the old one |
+| `settings.json` | Preferences | < 1 KB | Temp file + rename |
+| `actions.json` | History / undo log (30 days) | KB | Temp file + rename |
+| `monitor.json` | Alert state (last alert, snooze) | < 1 KB | Temp file + rename |
+| `trend.json` | One free-space sample per day (366 days) | ~15 KB max | Temp file + rename |
+| macOS Keychain | Cloud AI API keys (service `dev.tuezclean.desktop.ai`) | — | Keychain API |
 
-All writes are atomic, so a crash never leaves a half-written file.
+**Every write is atomic** (write a temp file, then rename). A crash or power cut leaves either the old file or the new file, never half of one.
+
+Upgrading from the old name (DiskPilot): on first launch, if the new folder is empty, the five files are **copied** from `dev.diskpilot.desktop`. The old folder is never changed or deleted.
+
+### 4.2 The index: why SQLite, and why this shape
+
+SQLite is a single file, needs no server, is extremely well tested, and reads indexed rows in microseconds. It is compiled into the app (`rusqlite` with the bundled SQLite), so it does not depend on the system version.
+
+**One table, one row per file or folder** (an *adjacency list*: each row points to its parent):
+
+| Column | Meaning | Why it is there |
+|--------|---------|-----------------|
+| `id`, `parent_id` | Tree structure | Rebuild any path; list a folder's children |
+| `name` (BLOB) | Raw bytes of the name | macOS names are not always valid UTF-8; exact bytes rebuild exact paths |
+| `is_dir` | Folder or file | |
+| `size` | **Allocated** bytes (what the disk really uses). For folders: the **total of everything inside**, added up during the scan | Folder sizes are instant: no adding up at query time |
+| `logical_size` | Apparent bytes | Shown next to real size when they differ (sparse files, compression) |
+| `file_count` | Files inside, recursive | "12,400 files" without counting again |
+| `modified`, `created`, `accessed` | Dates | Age rules ("old downloads", "not used in 6 months") |
+| `flags` | Online-only, unreadable, other volume, summarized | Safety and display decisions |
+
+**Two indexes**, created once after the bulk insert:
+
+| Index | Answers |
+|-------|---------|
+| `(parent_id, size DESC)` | "Children of this folder, biggest first" — the Overview map, the file manager's folder sizes |
+| `(size DESC) WHERE is_dir = 0` (partial) | "Biggest files on the Mac" |
+
+Name search scans the table (there is no full-text index, to keep the file small). It still takes well under a second because rows are small.
+
+### 4.3 How the index stays small
+
+- **Paths are not stored**, only names and a parent id. Storing 2.6 M full paths would roughly triple the size.
+- **Cache folders are summarized.** `node_modules`, `.turbo`, `.next`, `.nuxt`, `.svelte-kit`, `.parcel-cache`, `.gradle`, `DerivedData`, `Pods`, `__pycache__`, `.venv`, `venv`, `.pnpm-store` are measured completely, but only the folder itself gets a row, not the hundreds of thousands of files inside. This keeps the index about **4× smaller** on a developer Mac. Browsing inside them reads the disk live.
+- **Hidden system areas the user never browses** get no rows but still count toward their parent's size.
+- Sizes and dates are integers; names are raw bytes.
+
+### 4.4 Writing the index fast
+
+- The scan writes into `index.sqlite.tmp`, with `journal_mode = OFF`, `synchronous = OFF` and an in-memory temp store. Normally that would be unsafe; here it is fine because if anything fails, the temp file is thrown away and rebuilt next time.
+- Rows are inserted **50,000 per transaction**.
+- Indexes are built **once at the end** instead of being updated on every insert.
+- When finished, the temp file is **renamed** over `index.sqlite` (atomic on the same disk). Open readers are dropped and reopen the new file on next use.
+- Readers open the file **read-only**, so nothing in the app can change a finished index.
 
 ---
 
-## 4. Scanning and the index
+## 5. Step by step: how each feature works
 
-### Scanner (`scanner/`)
+### 5.1 First launch
 
-The scanner walks the **Data volume** (`/System/Volumes/Data`), which holds everything the user owns. Guarantees:
+1. macOS starts TuezClean as a menu bar app (no Dock icon).
+2. Old DiskPilot data is copied once if present (see 4.1).
+3. Settings load (defaults if missing). The last index opens if one exists, so screens have data **instantly** without scanning.
+4. The menu bar icon and the monitor thread start. The first free-space check runs after 20 s.
+5. **Full Disk Access** is checked by trying to open `/Library/Application Support/com.apple.TCC/TCC.db`, a file only apps with Full Disk Access can read (macOS has no API to ask directly). Without access, the UI shows the steps to grant it.
 
-- **Metadata only.** It uses `lstat` and `readdir` and never opens file contents, so online-only cloud files are never downloaded.
-- **Never follows symlinks**, so it cannot loop or escape the root.
-- **Stays on one volume.** Mount points are recorded but not entered.
-- **Hard links count once** (deduplicated by device + inode).
-- **Real size on disk**: `st_blocks × 512` (allocated bytes, matching Finder), plus logical size.
-- **Online-only files** are detected with the `SF_DATALESS` flag and marked in the index.
-- **Unreadable folders** are recorded and the scan continues. The UI lists them with an explanation.
-
-### Scan job (`scan_job.rs`)
+### 5.2 Full scan
 
 ```mermaid
 sequenceDiagram
   participant UI
-  participant State as AppState
-  participant Walk as Walker (rayon pool)
-  participant Write as Writer thread
-  participant DB as temp index
-  UI->>State: start_scan
-  State->>Walk: walk /System/Volumes/Data
-  loop every folder
-    Walk->>Write: batch of rows (bounded channel, 256 batches)
-    Write->>DB: insert (50,000 rows per transaction)
+  participant S as Scan pool (all cores)
+  participant W as Writer thread
+  participant DB as index.sqlite.tmp
+  UI->>S: Scan
+  par each folder, in parallel
+    S->>S: readdir + lstat each entry (no file contents)
+    S->>W: batch of rows (queue holds 256 batches max)
   end
-  State-->>UI: scan://progress every 200 ms
-  Write->>DB: build indexes, write meta
-  DB->>DB: atomic rename to index.sqlite
-  State-->>UI: scan://finished
+  loop
+    W->>DB: insert 50,000 rows per transaction
+  end
+  S-->>UI: progress every 200 ms (files, bytes, current folder)
+  W->>DB: build 2 indexes, write scan info
+  DB->>DB: rename over index.sqlite (atomic)
+  S-->>UI: finished
 ```
 
-- The walk runs on a dedicated **rayon** thread pool with 16 MB stacks (deep `node_modules` trees recurse deeply). Each folder's subfolders are walked in parallel (`into_par_iter`).
-- Rows flow through a **bounded channel** to a single writer thread, so memory stays flat even when the disk is faster than SQLite.
-- Progress counters are lock-free atomics, shared by the walker, the progress ticker and the cancel button.
-- If the writer fails, it cancels the walk. If the scan is cancelled or fails, the temp database is discarded and the old index stays live.
+1. The scan walks `/System/Volumes/Data`, the volume holding everything that is yours (apps, users, caches). The read-only system volume is skipped; it cannot be cleaned anyway.
+2. Each folder is read with `readdir`, each entry with `lstat` (metadata only). **No file is ever opened.**
+3. Subfolders are handed to the thread pool, so all CPU cores and the SSD's parallel queues are used.
+4. Per entry:
+   - **Size on disk** = `st_blocks × 512` (matches Finder; a 1 GB sparse file that uses 4 KB counts as 4 KB).
+   - **Hard links** (same file under two names) are counted once, using (device, inode).
+   - **Symlinks are never followed**, so the scan cannot loop or wander outside the disk.
+   - **Other volumes** (USB drives, disk images) are noted but not entered.
+   - **Online-only cloud files** (iCloud, Google Drive placeholders) are detected by the `SF_DATALESS` flag and never touched.
+   - **Unreadable folders** (macOS privacy-protected) are recorded, counted, and listed in the app with an explanation. The scan continues.
+5. Folder totals are added up on the way back up the tree, so each folder's row already holds its full size.
+6. Rows flow to the writer through a **bounded queue**. If SQLite is slower than the disk, the walkers wait instead of filling RAM.
+7. **Cancel** sets one atomic flag; every walker checks it and stops. The temp file is deleted and the old index stays in use.
+8. Only one scan can run at a time; a second request gets "A scan is already running."
 
-### Index (`index/`)
+### 5.3 Overview, biggest items, search
 
-One table, `entries`, one row per file or folder:
+All read from the index:
+- **Disk map**: the biggest children of each folder (`parent_id, size DESC` index), laid out as a squarified treemap in the UI.
+- **Biggest files**: the partial size index, top N.
+- **Search**: name match with kind, size and age filters, including hidden files.
+- **Free space**: always live from macOS (`NSURLVolumeAvailableCapacityForImportantUsageKey`, the same number Finder shows, including purgeable space).
 
-| Column | Meaning |
-|--------|---------|
-| `id`, `parent_id` | Tree structure |
-| `name` | Raw bytes (BLOB). macOS names are not always valid UTF-8 |
-| `is_dir` | Folder or file |
-| `size`, `logical_size` | Allocated and apparent bytes; folders hold their recursive totals |
-| `file_count` | Files inside (recursive) |
-| `modified`, `created`, `accessed` | Unix seconds |
-| `flags` | Bit 0 online-only, bit 1 unreadable, bit 2 other volume, bit 3 summarized |
+### 5.4 Files (file manager) and Recents
 
-Indexes (`parent_id, size DESC` and largest files) are created **once after the bulk insert**, which is much faster than maintaining them on every row.
+- **Listing a folder** reads the disk live (`readdir` + `lstat`), so new files show immediately. Each subfolder's **size comes from the index** (one indexed query for all children), which is why folders show real sizes instantly instead of "--".
+- **Recents** asks **Spotlight** (`mdfind`) for items opened, added, created or modified in a date range, then reads extra dates with `mdls` in chunks of 100. Noise (caches, `.git`, build output, deep `~/Library`) is filtered out.
+- **Live updates**: an FSEvents watcher on the home folder signals changes; bursts are merged into one refresh every **3 s**. No polling.
 
-**Summarized cache folders.** `node_modules`, `.turbo`, `.next`, `.nuxt`, `.svelte-kit`, `.parcel-cache`, `.gradle`, `DerivedData`, `Pods`, `__pycache__`, `.venv`, `venv` and `.pnpm-store` are measured in full, but their contents are not stored. This keeps the index about 4× smaller. Browsing inside them reads the disk live.
+### 5.5 How suggestions are made (Clean up)
 
-`IndexReader` answers every screen: children by size, largest files, search, empty folders, unreadable folders, duplicate size groups, folders by name, lookups by path, and folder sizes for the file manager.
-
-### Paths users know (`platform/firmlinks.rs`)
-
-The scanner sees `/System/Volumes/Data/Users/...`, but users know `/Users/...`. `DisplayPaths` reads `/usr/share/firmlinks` and converts in both directions, so the UI always shows Finder paths and the core can map them back.
-
-### Volume capacity (`platform/volume.rs`)
-
-Free space uses `NSURLVolumeAvailableCapacityForImportantUsageKey`, the same number Finder shows. It includes purgeable space; a plain `statfs` would under-report it.
-
----
-
-## 5. Screens and how they work
-
-### Overview
-
-Reads the index: the volume usage bar, a **treemap** of the biggest folders (squarified layout in `lib/treemap.ts`, single-blue ramp from `--dp-map-1` to `--dp-map-8`), biggest folders and files, free-space history, and unreadable folders. Every item has Reveal, Copy path and Explain.
-
-### Files (file manager)
-
-`files/browse.rs` lists a folder **live** from disk (`lstat` and `readdir` only): hidden flag (`UF_HIDDEN` and dot files), online-only flag, kind, and dates. Folder sizes come from the index (`child_stats`), so a folder shows its real size without walking it again. The table is virtualized and fully keyboard driven. Open, Reveal in Finder, Open in Terminal and Quick Look run `/usr/bin/open` and `qlmanage` with direct arguments (no shell).
-
-### Recents
-
-`files/recents.rs` asks **Spotlight** (`mdfind`) for items opened, added, created or modified in a time range, then reads extra attributes with `mdls` in chunks of 100. Noise is filtered: `.git`, `.Trash`, `.cache`, `target`, `build`, `dist`, hidden folders, and `~/Library` below its top level. Sorting by opened, modified, created, added, name, size or kind happens in the UI.
-
-**Live updates:** `files/watch.rs` watches the home folder with **FSEvents** (`notify` crate). Bursts are debounced into one `recents://changed` event every 3 s. There is no polling.
-
-### Clean up
-
-`classifier/` loads `resources/rules.json` (compiled into the binary). Each rule has a level, a title, a match, a reason and how to restore:
-
-| Rule | Level |
-|------|-------|
-| Build caches | 🟢 safe |
-| Xcode build data | 🟢 safe |
-| App caches | 🟢 safe |
-| Gradle project caches | 🟢 safe |
-| `node_modules` of inactive projects | 🟡 review |
-| Python environments of inactive projects | 🟡 review |
-| CocoaPods of inactive projects | 🟡 review |
-| Installers in Downloads | 🟡 review |
-| Old downloads | 🟡 review |
-| Large files not used in 6 months | 🟡 review |
-
-Matches can be folder names, exact paths, children of a path, extensions, age, file size, or "inside a Gradle project". **Inactive project** means the project's own files and git activity (`HEAD`, `index`, `logs/HEAD`, `FETCH_HEAD`) have not changed for the rule's number of days; cache folders and `.git` internals are ignored when measuring activity.
-
-For each rule, candidates come from the index, items that no longer exist are skipped, conditions are applied, and **protected items are never suggested**. An item matches only the first rule. Ignored paths (Settings) are excluded. Categories are sorted largest first.
-
-The same rules give every row in Files, Search and other lists its 🟢 / 🟡 / 🔴 safety dot (`classify_path`).
-
-### Developer tools (`cleaners/`)
-
-Each cleaner runs the tool's **own** clean command with a fixed argument list (npm cache, pnpm store, yarn cache, Homebrew cleanup, Docker prune, unavailable simulators, and more). The command is shown before it runs. Commands never go through a shell, time out after 15 minutes, and keep only the last 4,000 characters of output. Apps started from Finder lack the terminal's `PATH`, so `tools.rs` searches Homebrew, nvm, Volta, Bun, Cargo and similar locations.
-
-Path-based items (Gradle caches, Android emulators, Xcode data) use the normal guarded delete instead.
-
-**Ollama models** are listed with `ollama list` and removed with `ollama rm <name>`. A name is accepted only if it is in the current list.
-
-### Duplicates (`duplicates/`)
-
-1. The index gives groups of files with the **same size** (up to 2,000 groups).
-2. Hard links and online-only files are excluded.
-3. Candidates are compared **byte for byte** (`compare.rs`): first and last 64 KB, then the full file in 256 KB chunks only if the edges match. Most non-duplicates are rejected after reading 128 KB.
-4. A **read budget** (30 GB) caps the total bytes read; the UI says when it ran out.
-5. Protected copies are shown but cannot be selected, and the UI always keeps at least one copy.
-
-**Google Drive (Mode A, no sign-in, `drive.rs`).** The Drive for desktop folder lists every Drive file, mostly as online-only placeholders. DiskPilot reads only their metadata (name, size, flags) and matches files on this Mac by name and size (10 MB and larger). Contents are compared only when the Drive copy is already downloaded; placeholders are never opened. Files inside the Drive folder are never offered for deletion, because that would delete them from Drive. The `DriveSource` trait is ready for a later sign-in mode with exact MD5 matching.
-
-Results are **cached per scan**, and **Check again** forces a fresh check.
-
-### Search
-
-Queries the index by name, with kind, minimum size and age filters. Hidden files are included. Results use the same virtualized table as Files.
-
-### Organize (`organizer/` and `actions/moves.rs`)
-
-The organizer only **proposes**; nothing changes until the user confirms.
-
-- **Tidy moves**: a file directly inside Downloads or Desktop may move only into a type folder (Installers, Images, Documents, Videos, Audio, Archives, Code, Other) of that same folder. Moves never overwrite, are checked by the guard, and are logged for undo.
-- **Empty folders** (up to 5,000) can be moved to the Trash.
-- **Code projects** and **deeply nested folders** (4+ levels) are listed only, never moved (SAFETY.md).
-
-### History
-
-Shows the action log. Items moved to the Trash can be **put back** for 30 days; organizer moves can be moved back.
-
-### Settings
-
-Alert thresholds (low 20%, critical 10% by default), big-file alert size, weekly digest, open at login, Ask AI on/off and model, Check Ollama, ignored suggestions, extra protected paths, the colour guide (what 🟢 🟡 🔴 mean), and the Google Drive note.
-
----
-
-## 6. Deleting safely
-
-Deleting is the only dangerous thing DiskPilot does, so it is designed in two steps with checks at both ends.
+Suggestions come from `rules.json`, a data file compiled into the app. Each rule says *what to match*, a *level*, *why*, and *how to get it back*.
 
 ```mermaid
-sequenceDiagram
-  participant UI as ConfirmDeleteFlow
-  participant Svc as DeleteService
-  participant G as Guard
-  participant T as Trash (NSFileManager)
-  participant L as ActionLog
-  UI->>Svc: prepare(paths)
-  Svc->>G: one runtime snapshot (ps + lsof)
-  par for each path
-    Svc->>G: static rules + contents + snapshot
-  end
-  Svc-->>UI: plan (allowed, blocked with reasons, total size)
-  UI->>UI: modal 1: review list (Explain on each row)
-  UI->>UI: modal 2: confirm (type DELETE when large)
-  UI->>Svc: execute(plan id, confirm word)
-  loop each item
-    Svc->>G: check again
-    Svc->>Svc: fingerprint unchanged?
-    Svc->>T: move to Trash (or simulate in debug builds)
-    Svc->>L: record (for undo)
-  end
-  Svc-->>UI: result (removed, skipped, freed)
+flowchart LR
+  R["rules.json<br/>(10 rules)"] --> C["Find candidates<br/>in the index"]
+  C --> E{"Still on disk?"}
+  E -- no --> X1["skip"]
+  E -- yes --> P{"Rule conditions<br/>age, size, type,<br/>project inactive?"}
+  P -- no --> X2["skip"]
+  P -- yes --> G{"Guard: protected?"}
+  G -- yes --> X3["never suggested"]
+  G -- no --> I{"Ignored by user?"}
+  I -- yes --> X4["skip"]
+  I -- no --> S["Suggestion<br/>🟢 safe or 🟡 review"]
 ```
 
-### The guard (`safety/`)
+| Rule | Level | Matches |
+|------|-------|---------|
+| Build caches | 🟢 | Build and tool cache folders |
+| Xcode build data | 🟢 | `DerivedData` |
+| App caches | 🟢 | Folders inside `~/Library/Caches` |
+| Gradle project caches | 🟢 | `.gradle` inside Gradle projects |
+| `node_modules` of inactive projects | 🟡 | Project unchanged for the rule's number of days |
+| Python environments of inactive projects | 🟡 | `.venv` / `venv`, same test |
+| CocoaPods of inactive projects | 🟡 | `Pods`, same test |
+| Installers in Downloads | 🟡 | `.dmg`, `.pkg`, … |
+| Old downloads | 🟡 | In Downloads, not changed for 90 days |
+| Large files not used in 6 months | 🟡 | 1 GB or more, not changed for 180 days |
 
-`Guard` is the single choke point for every delete and move. A path is blocked if:
+- **"Inactive project"** is measured from the project's *own* files and git activity (`HEAD`, `index`, `logs/HEAD`, `FETCH_HEAD`), ignoring cache folders and `.git` internals. A project you committed to yesterday is active even if its files are old.
+- An item matches only the **first** rule. Categories are sorted biggest first.
+- 🔴 **Keep** is never a suggestion; it is what the guard says about protected items.
+- The same rules colour the safety dot on every row in Files, Search and other lists.
 
-- **It is not a clean full path** (relative, `..` or `.`).
-- **It is protected by location** (`safety/rules.rs`): system folders, `/`, `/Applications`, `/Users`, home root folders (Desktop, Documents, Downloads, Library, Workspace…), secrets (`~/.ssh`, `~/.gnupg`, `~/.oci`, `~/.aws`, `~/.kube`, `~/.npmrc`, Keychains…), personal data (Mail, Messages, Calendars, Contacts, Notes, Photos, Music, TV libraries), cloud folders (`~/Library/CloudStorage`, iCloud Drive), DiskPilot's own files, or paths the user protected in Settings. **Ancestors are protected too**: deleting `~/.config` would delete `~/.config/gcloud`.
-- **It is a secrets file** (`.env`, `.env.*`).
-- **It is part of a git project** and not inside a rebuildable folder (`node_modules`, `target`, `build`, `dist`, `out`, `.cache`, `coverage`, or another summarized folder).
-- **It contains anything protected.** The folder is walked (no symlinks) looking for protected paths, `.git` and `.env` files, up to 3,000,000 entries; beyond that it is kept as "cannot verify".
-- **An app is running from it**, or **a file inside is open** in an app.
-- **Any check cannot be completed.** When in doubt, the item is kept.
+### 5.6 Deleting: how important things are protected
 
-Everything inside a cache folder is rebuildable, so a package's own `.git` or `.env.example` inside `node_modules` does not block deleting `node_modules`.
+This is the most important part of the design. Protection is **layered**; each layer works even if the one before it fails.
 
-**Runtime snapshot.** Checking open files per folder with `lsof +D` was slow and unreliable. Instead, `SystemProbe` runs `ps` and a system-wide `lsof -n -P -w -F n` **once per delete**, and answers every path from memory. Paths are compared in all their forms (firmlink and symlink variants). `lsof` has a 20 s timeout and its output is read concurrently so the pipe never blocks.
+| # | Layer | Stops |
+|---|-------|-------|
+| 1 | **Suggestions skip protected items** | Protected items never appear in Clean up |
+| 2 | **UI**: protected items cannot be selected; red dot and reason shown | Accidental selection |
+| 3 | **Guard at prepare** (Rust): static rules + folder contents + running apps + open files | Anything protected, in use, or unverifiable |
+| 4 | **Review modal** lists every item, size, and blocked items with reasons; **Explain** on each row | Surprises |
+| 5 | **Confirm modal**; typing `DELETE` above 1,000 items or 10 GB, **enforced again in Rust** | Fast clicks, UI bugs |
+| 6 | **Fingerprint check** at execute (device, inode, modified time, type) | The item changed or was replaced after review |
+| 7 | **Guard again at execute**, with a fresh snapshot | An app opened the file in the meantime |
+| 8 | **Trash, not delete**; logged with its Trash location | Regret: **Put back** for 30 days |
+| 9 | **Development builds only simulate** deletes | Developer mistakes while testing |
 
-### The delete service (`actions/delete.rs`)
+What the guard protects:
 
-- **prepare** checks all items in parallel against one snapshot, measures sizes, and stores a **fingerprint** (device, inode, modified time, folder or file) for each allowed item. A plan holds up to 20,000 items, expires after 15 minutes, and can be used once.
-- **execute** requires the plan id and, above 1,000 items or 10 GB, the word `DELETE` (enforced in Rust, not only in the UI). It takes a fresh runtime snapshot, checks each item with the guard again, and skips anything whose fingerprint changed.
-- **Trash** goes through `NSFileManager.trashItemAtURL` (`objc2-foundation`), which returns the item's new location so it can be put back.
-- **Debug builds simulate deletes** unless the user turns on real deletes in Settings. The UI shows a dry-run banner.
+- **Places**: `/System`, `/usr`, `/bin`, `/Library` system areas, `/Applications`, `/Users`, your home root folders (Desktop, Documents, Downloads, Library, Workspace, …), secrets (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.npmrc`, Keychains, …), personal data (Mail, Messages, Calendars, Contacts, Notes, Photos, Music), cloud folders (iCloud Drive, `~/Library/CloudStorage`), TuezClean's own files, and folders you add in Settings.
+- **Parents of protected places**: deleting `~/.config` would delete `~/.config/gh`, so `~/.config` is protected too.
+- **Contents**: a folder is walked (no symlinks) before deletion. If anything inside is protected, a `.git` (source code), or a `.env` file (secrets), the whole folder is kept. Up to 3,000,000 entries are checked; beyond that it is kept as "cannot verify".
+- **Source code**: anything inside a git project is kept, except rebuildable folders (`node_modules`, `target`, `build`, `dist`, `out`, `.cache`, `coverage`, other cache folders).
+- **In use**: an app running from inside it, or any file inside open in an app.
+- **When in doubt, keep.** If any check cannot complete (permission, timeout, odd path), the answer is "kept", never "allowed".
 
-### Undo (`actions/log.rs`)
+Cache folders are the one place where `.git` and `.env` inside do not block: a package's own `.git` inside `node_modules` is rebuilt by the package manager.
 
-Every removal and move is logged with its original and new path. **Put back** moves an item from the Trash to where it was, as long as nothing now exists there. Entries are kept for 30 days.
+**The in-use check, designed for speed.** Asking `lsof` per folder took about 0.46 s *each*. Instead, one `ps` (running apps) and one system-wide `lsof` (all open files) run **once per delete** (~0.18 s), and every item is checked against that snapshot in memory, in parallel. Paths are compared in every form (firmlinks like `/System/Volumes/Data/Users` vs `/Users`, and symlinks). `lsof` has a 20 s limit; if it runs out, items are kept.
 
-### In the UI
+**Trash** uses macOS's own `NSFileManager.trashItemAtURL`, the same as Finder. It returns the item's new location, which is what makes **Put back** possible.
 
-`ConfirmDeleteFlow` shows two keyed modals. Focus starts on **Cancel**, Escape closes, and focus is trapped inside. Blocked items show the reason, and every row has **Explain**.
+### 5.7 Undo (History)
 
----
+Each removal or move is logged with where it was and where it went. **Put back** moves it from the Trash to its original place, only if nothing now exists there (never overwrites). Entries expire after 30 days.
 
-## 7. Background monitor (`monitor/`)
+### 5.8 Duplicates
 
-One thread checks free space every 30 minutes (and on request). The decisions live in `monitor/rules.rs` as pure functions with no I/O, so every threshold and timing rule is unit-tested.
+1. **Same size** groups come from the index (an indexed query). Files of different sizes cannot be duplicates, so most files are never read.
+2. Hard links and online-only files are excluded (hard links are the same file; online-only files would download).
+3. **Edge check**: read the first and last 64 KB of each candidate. Most non-duplicates differ here, after reading only 128 KB.
+4. **Full check** in 256 KB chunks only when the edges match. Byte-for-byte equal = duplicate. (No hashing: comparing two files directly reads each byte once and has no collision risk.)
+5. A **read budget** (30 GB) stops runaway reading; the UI says when it was reached.
+6. Results are **cached per scan**; **Check again** forces a new check. The job uses its **own database connection**, so other screens are never blocked while it runs.
+7. Protected copies are shown but cannot be selected, and the UI always keeps at least one copy.
 
-- **Low space** below 20% free and **critical** below 10% (configurable), with snooze. Reminders at most once a day. While snoozed, alert state is left untouched.
+### 5.9 Google Drive matching (no sign-in)
+
+Google Drive for desktop shows every Drive file in a local folder, mostly as online-only placeholders. TuezClean reads only their **metadata** (name, size, flags) and matches files elsewhere on the Mac by name and size (10 MB and up). Contents are compared only if the Drive copy is already downloaded. Placeholders are **never opened** (that would download them), and files inside the Drive folder are never offered for deletion (that would delete them from Drive). Matches without a content check are labelled "likely".
+
+### 5.10 Organize
+
+Proposes moves only; nothing changes until you confirm. A file directly in Downloads or Desktop may move only into a type folder of the same place (Installers, Images, Documents, Videos, Audio, Archives, Code, Other). Moves never overwrite, go through the guard, and are logged for undo. Empty folders can go to the Trash. Code projects and deeply nested folders are listed, never moved.
+
+### 5.11 Developer tools
+
+Each cleaner runs the tool's **own** command (`npm cache clean`, `pnpm store prune`, `brew cleanup`, `docker system prune`, `xcrun simctl delete unavailable`, `ollama rm`, …) with a **fixed argument list shown before it runs**. Commands run without a shell (no injection), time out after 15 minutes, and keep the last 4,000 characters of output. Apps opened from Finder do not get your terminal's `PATH`, so tools are found in Homebrew, nvm, Volta, Bun, Cargo and similar folders.
+
+### 5.12 Monitor, alerts and trend
+
+- Every **30 minutes**, and right after a scan, a cleanup or a settings change, one cheap call reads free space.
+- **Below 20 %** free: alert; **below 10 %**: critical alert (both configurable). At most one reminder a day; snooze is respected.
+- **Big new file** (5 GB or more by default, set in Settings) in your home folder: one alert per file, driven by FSEvents, not polling.
 - **Weekly digest** notification.
-- **Big new file** alerts, driven by FSEvents (no polling).
-- **Menu bar status** shows the current free space.
-- **Trend**: one free-space sample per day (the latest check of that day), kept for a year, drawn by `TrendChart` with a table view for screen readers.
+- **Trend**: one sample per day kept for a year, drawn as a chart.
+- All alert decisions are **pure functions** (no I/O) with unit tests for every threshold and timing rule.
+
+### 5.13 Explain and AI
+
+**What the AI does:** it writes a plain-language answer to "what is this, what breaks if I delete it, how do I get it back".
+**What the AI does not do:** it never decides, selects, or deletes anything. Its "level" is shown as a hint; the guard alone decides.
+
+```mermaid
+flowchart LR
+  E["Explain clicked"] --> P["1. Protected?<br/>guard reason"]
+  E --> R["2. TuezClean rule<br/>title, reason, restore"]
+  E --> A{"3. Ask AI on?"}
+  A -- no --> N["note: turn on in Settings"]
+  A -- yes --> B["Prompt: path + names/sizes<br/>of up to 20 largest items"]
+  B --> O["Ollama<br/>127.0.0.1:11434"]
+  B --> C["Cloud provider<br/>HTTPS, key from Keychain"]
+  O --> F["Answer in 6 labelled lines<br/>LEVEL WHAT RISK BREAKS SAFE RESTORE"]
+  C --> F
+```
+
+| Provider | Default model | Transport | Data leaves the Mac? |
+|----------|---------------|-----------|----------------------|
+| Ollama | Your choice | Plain HTTP to `127.0.0.1` (std library client) | No |
+| Google Gemini | `gemini-flash-lite-latest` | HTTPS via `/usr/bin/curl` | Yes, path with `~` + names + sizes |
+| OpenAI | `gpt-5-mini` | HTTPS via `/usr/bin/curl` | Same |
+| Anthropic Claude | `claude-haiku-5-5` | HTTPS via `/usr/bin/curl` | Same |
+| xAI Grok | `grok-4-fast-non-reasoning` | HTTPS via `/usr/bin/curl` | Same |
+
+- **Never sent**: file contents, your user name (home shown as `~` for cloud providers), API keys anywhere except the provider's own header.
+- **API keys** live in the macOS Keychain under TuezClean's own service name. The UI can only ask "is a key saved?"; the key itself never comes back from Rust.
+- **Key never in the process list**: curl gets the whole request, key included, on **stdin** as a config file. `--proto =https` blocks anything but HTTPS. 60 s timeout.
+- **Why curl and not an HTTP library**: macOS ships curl with the system TLS stack. Using it adds **0 bytes** to the app instead of a TLS library (~1–2 MB).
+- Small, fast models are the defaults because the answer is six short lines. Users can type another model name if a provider retires one.
+- Failures (no key, wrong key, quota, offline, timeout) become a plain note in the dialog; TuezClean's own information still shows.
 
 ---
 
-## 8. Explain and the local AI (`explainer/`, `commands/smart.rs`)
+## 6. What happens when the disk changes
 
-`explain_item` combines three sources:
+**Example: a 10 GB file or folder suddenly appears.**
 
-1. **Protection**: if the guard blocks the item, the plain-language reason.
-2. **DiskPilot's rule**: the matching rule's title, reason and how to restore it (`matching_rule`).
-3. **Local AI** (only when Ask AI is on): DiskPilot asks Ollama at `127.0.0.1:11434` for a structured answer with `LEVEL`, `WHAT`, `RISK`, `BREAKS`, `SAFE` and `RESTORE` sections, shown as "What it is", "If you delete it", "Could stop working", "Not affected" and "To get it back".
+| When | What happens | Data source |
+|------|--------------|-------------|
+| Within ~1 s | If it is in your home folder and at least the big-file size (5 GB by default), **one alert** ("A big new file appeared") | FSEvents (live) |
+| Within ~3 s | It appears in **Recents** | FSEvents → Spotlight (live) |
+| Immediately when you open its folder | **Files** shows it with its real size (files) | Live listing |
+| Next check (≤ 30 min, or right after a scan, cleanup or settings change) | **Free space** and low-space alert update | Live from macOS |
+| After the **next scan** | Overview map, folder totals, biggest files, search, suggestions and duplicates include it | Index |
 
-Privacy: only the path and the names and sizes of up to 20 of the largest items inside are sent, never file contents, and only to 127.0.0.1. The HTTP client is a minimal HTTP/1.1 client from the Rust standard library (no extra dependency), with a 90 s timeout. The AI's level is a suggestion only; the guard alone decides what can be removed.
+**And if something is deleted outside TuezClean?** Suggestions check that each item still exists before showing it; deletes check the live disk; a missing item is reported as "no longer exists" and skipped. A stale index can make a number out of date, but it can never cause a wrong delete.
 
-In the UI, `useExplain()` and `ExplainButton` (`components/ExplainDialog.tsx`) give one shared dialog that every list uses: Files, Recents, Search, Overview, Clean up, Developer folders, Duplicates, Organize, and the delete review.
-
----
-
-## 9. UI architecture
-
-- **React 19 + TypeScript (strict)**, **Tailwind 4** with design tokens in `styles/index.css` (light and dark).
-- **One IPC client** (`lib/ipc.ts`) with typed requests and responses. Errors arrive as `{ kind, message }` (`AppError` in Rust), so the UI can branch on `kind` and show `message` as is.
-- **State** is local to each view plus small hooks (`useScan`, `useSettings`, `useFullDiskAccess`). There is no global store.
-- **Events**: `scan://progress`, `scan://finished`, `recents://changed`.
-- **Virtualized lists** (`VirtualRows`, `@tanstack/react-virtual`) render only the visible rows, so 100,000-item folders scroll smoothly.
-- **Accessibility**: keyboard navigation in tables, focus-trapped modals, `aria` labels, tooltips, and table views for charts.
-- **Consistent visuals**: one blue accent (checkboxes, chart, map ramp), safety dots in three colours, centred settings and tool pages.
+**Why not update the index live?** Keeping 2.6 M folder totals exactly right on every file event means re-adding sizes up the whole tree for each change, plus handling renames, moves and lost events. A full rescan is 43 s, needs no special cases, and cannot drift. That is the trade-off chosen for now; incremental updates from FSEvents are a possible future improvement.
 
 ---
 
-## 10. Optimizations
+## 7. Concurrency: deadlocks and race conditions
 
-| Area | Technique | Effect |
-|------|-----------|--------|
-| Scan | Parallel walk on a rayon pool; metadata only (`lstat`), no file contents | Whole-disk scans in seconds, no cloud downloads |
-| Scan | Walker and SQLite writer on separate threads with a bounded channel | Disk and database work overlap; flat memory |
-| Scan | 50,000 rows per transaction; indexes built once after the insert | Fast bulk writes |
-| Scan | Lock-free atomic progress counters, UI updated every 200 ms | No lock contention, smooth progress |
-| Index | Cache folder contents not stored (summarized folders) | About 4× smaller index |
-| Index | Names stored as raw bytes | No conversion cost, exact paths |
-| Index | Atomic swap of the finished database | Readers never see a half-written scan; old data stays usable |
-| Startup | Last index opened at launch | Screens show data instantly |
-| Files | Folder sizes from the index, listing live from disk | Real folder sizes without walking folders again |
-| Recents | Spotlight instead of walking the disk; `mdls` in chunks of 100 | Fast queries across the home folder |
-| Live updates | FSEvents with a 3 s debounce; no polling | About 0% CPU when idle |
-| Delete checks | One `ps` + `lsof` snapshot per delete, items checked in parallel | Replaced per-folder `lsof` calls (0.46 s each) with one 0.18 s snapshot |
-| Duplicates | Same-size groups from the index; compare edges (64 KB) before full contents; 30 GB read budget | Most non-duplicates rejected after reading 128 KB |
-| Duplicates | Results cached per scan; own database connection | Other screens stay responsive while a check runs |
-| Monitor | One light check every 30 minutes | Negligible background cost |
-| AI | Standard-library HTTP client | No extra dependency |
-| UI | Virtualized rows; lazy work per view | Smooth scrolling in huge folders |
-| Binary | Release profile: LTO, `codegen-units = 1`, `opt-level = 3`, `panic = "abort"`, stripped | About 7 MB app |
-| Code | `unsafe_code = "deny"`; Foundation calls through `objc2` safe bindings | Memory safety |
+### 7.1 Shared state and its locks
 
----
+| State | Lock | Held for |
+|-------|------|----------|
+| Index reader (for quick queries) | Mutex | One query |
+| Long jobs (duplicates, Drive) | **No shared lock**: they open their own read-only connection | — |
+| Guard rules | RwLock: many readers, one writer | One path check (read); a settings change (write) |
+| Delete plans | Mutex | Insert or take one plan |
+| Settings, action log | Mutex | Copy or replace the whole value |
+| Running scan | Mutex holding an `Option` | Start / finish |
+| Scan progress, cancel flag | **Atomics** (no lock) | — |
+| Duplicates / Drive results cache | Mutex | Read or store one result |
 
-## 11. Error handling
+### 7.2 How deadlocks are avoided
 
-- Every error that reaches the UI is an `AppError` variant (Scan, Index, Delete, Undo, Cleaner, Explainer, Rules, LoginItem, and others). It serializes to `{ "kind": "...", "message": "..." }`, and messages are plain language.
-- Services return `AppResult<T>`. Commands never panic on bad input; they return a validation error.
-- When a safety check cannot be completed, the result is "kept", never "allowed".
+- **Short critical sections.** Locks are held for one query or one check, never across slow work like walking a folder, running `lsof`, or calling an AI.
+- **No lock is held while waiting for another process or the network.**
+- **Long jobs don't share the index lock.** Early on, a duplicate check held the shared index connection and the guard lock for its whole run, and other screens froze ("Finding things to clean…"). It was fixed by giving long jobs their own read-only SQLite connection and checking protection **per file** with a lock held only for that call.
+- **Fixed lock order** where two are needed: index reader first, then guard, never the reverse.
+- **Poisoned locks recover.** If a thread panics while holding a lock, the next user takes the data instead of crashing the app.
+- **SQLite readers are read-only** and the writer works on a different file, so readers and the scan never wait on each other's database locks.
+- **Child processes can't block TuezClean.** Output from `lsof`, `curl` and others is read on separate threads (a full pipe would otherwise stall the child), and each has a timeout after which it is killed.
 
----
+### 7.3 How races are handled
 
-## 12. Testing and quality gates
-
-`pnpm gates` runs, in order: ESLint, Prettier check, TypeScript, clippy with `-D warnings`, `cargo fmt --check`, Vitest, `cargo test`, then the app build.
-
-- **Rust unit tests** cover the scanner, index, guard, delete service, action log, classifier, monitor rules, duplicates, organizer, cleaners and explainer parsing.
-- **Rust integration tests** (`src-tauri/tests`) run full scans and deletes against temporary folders.
-- **UI tests** (Vitest and Testing Library) cover each view and the shared components, with the IPC layer mocked.
-- Tests use **temporary folders only**, never real user files (SAFETY.md).
-- `examples/bench_scan` measures scan speed on any folder (read-only).
+| Race | Protection |
+|------|-----------|
+| File changes between review and delete (time-of-check vs time-of-use) | Fingerprint (device, inode, modified time, type) compared right before acting; changed items are skipped |
+| An app opens a file after review | Guard runs again at execute with a fresh `ps`/`lsof` snapshot |
+| Same delete confirmed twice (double click) | A plan is **single-use**: execute removes it from the map first |
+| Old review left open | Plans expire after 15 minutes |
+| Two scans at once | `running` slot: the second request is refused |
+| Reading the index while a new one is written | The scan writes a temp file; the swap is an atomic rename; readers reopen afterwards |
+| Crash while writing settings / log / trend | Temp file + rename: old or new, never half |
+| Put back onto a path that is now taken | Refused; never overwrites |
+| Organizer move onto an existing file | Refused; never overwrites |
+| Slow AI answer arrives after you opened another item | The UI ignores answers that don't match the item currently shown |
+| Settings changed while a check runs | Protected-path changes take the guard's write lock; checks in progress finish with the old rules, the next check uses the new ones |
+| Cancel during a scan | One atomic flag; walkers stop; temp index discarded; old index stays |
 
 ---
 
-## 13. Build and signing
+## 8. Why it is fast
 
-- `scripts/build-app.sh` builds the release app and signs it with the local `DiskPilot Local Signing` certificate if it exists, otherwise ad-hoc.
-- A stable signature keeps Full Disk Access across rebuilds.
-- Icons are generated by `scripts/generate-icons.py` and `pnpm tauri icon`.
+| Technique | Where | Effect |
+|-----------|-------|--------|
+| Metadata only (`lstat`), no file opens | Scan | Reading 2.6 M items takes 43 s; nothing is downloaded |
+| All CPU cores (work-stealing pool) | Scan | SSD queues stay busy |
+| Walker and SQLite writer on separate threads, bounded queue | Scan | Disk and database work overlap; flat memory |
+| 50,000 rows per transaction; no journal on the temp file; indexes built once | Index write | Bulk insert speed |
+| Folder totals added during the scan | Index | Any folder's size is one row lookup |
+| Composite index `(parent_id, size DESC)`, partial index on file sizes | Index | Biggest children / files without sorting |
+| Summarized cache folders | Index | ~4× smaller index, faster everything |
+| Last index opened at launch | Startup | Data on screen at once |
+| Live listing + sizes from the index | Files | Real folder sizes instantly |
+| Spotlight instead of a disk walk | Recents | Instant across the home folder |
+| FSEvents with a 3 s merge window | Recents, alerts | 0 % CPU when nothing changes |
+| One `ps` + `lsof` snapshot per delete, items checked in parallel | Delete | 0.46 s per folder → 0.18 s total |
+| Same-size groups, 128 KB edge check, direct byte compare | Duplicates | Most files never read; no hashing cost |
+| Own DB connection for long jobs; results cached per scan | Duplicates, Drive | Other screens stay responsive |
+| Virtualized lists (only visible rows rendered) | UI | 100,000-item folders scroll smoothly |
+| One 30-minute timer | Monitor | Negligible background cost |
 
 ---
 
-## 14. Extending DiskPilot
+## 9. Resource use: CPU, GPU, RAM, disk
 
-| To add | Where |
-|--------|-------|
-| A cleanup rule | `src-tauri/resources/rules.json` (no code change) |
-| A protected location | `src-tauri/src/safety/rules.rs`, with a test |
-| A summarized cache folder | `SUMMARIZED_FOLDERS` in `src-tauri/src/scanner/mod.rs` |
-| A developer-tool cleaner | `src-tauri/src/cleaners/mod.rs` (fixed arguments, no shell) |
-| A Drive source (sign-in mode) | Implement the `DriveSource` trait in `src-tauri/src/duplicates/drive.rs` |
-| A command | Service function, then a thin handler in `commands/`, then a typed wrapper in `src/lib/ipc.ts` |
+| State | CPU | RAM | GPU |
+|-------|-----|-----|-----|
+| Idle in the menu bar, window closed | ~0 % (threads asleep, no polling) | Target < 120 MB including the WebView helpers | None |
+| Window open, browsing | Brief spikes per click (one SQLite query, one folder listing) | WebView grows with the open screen; lists are virtualized | Normal WebView drawing (Core Animation) |
+| Full scan | High for ~45 s, spread over all cores | Bounded: at most 256 batches of rows queued; hard-link set only for files with more than one link | None |
+| Delete check | Short spike (`ps` + `lsof`, ~0.2 s) | Snapshot of open file paths, freed afterwards | None |
+| Duplicate check | Disk reads (up to the 30 GB budget), one core | Two 256 KB buffers per comparison | None |
+| Explain with Ollama | TuezClean ~0 %; the **Ollama** process does the work | TuezClean unchanged; Ollama loads the model | Ollama uses the GPU (Metal), not TuezClean |
+| Explain with a cloud provider | One short `curl` process | Negligible | None |
+
+TuezClean itself never uses the GPU for computing. The idle target is from PLAN.md and should be measured on your Mac:
+
+```sh
+# RAM (resident, in KB) and CPU of TuezClean and its WebView helpers
+ps -axo rss,%cpu,comm | grep -i -E "tuezclean|WebKit" | grep -v grep
+
+# Live view
+top -pid $(pgrep -x tuezclean)
+```
+
+Disk: the app is 7.2 MB; the data folder is the index (~89 bytes per item; 237 MB for 2.6 M items) plus a few KB of JSON.
+
+---
+
+## 10. App size: why 7.2 MB
+
+| Part | Size | Why small |
+|------|------|-----------|
+| Rust binary (core + SQLite + embedded UI) | 7.1 MB | Release build with LTO, one codegen unit, `opt-level 3`, `panic = abort`, symbols stripped |
+| UI (React, Tailwind, app code) | 368 KB JS + 22 KB CSS, inside the binary | Few dependencies; Tailwind ships only used classes |
+| Web engine | 0 MB | Uses macOS's built-in WebView (an Electron app ships ~150 MB of Chromium) |
+| TLS / HTTP library | 0 MB | Ollama via a tiny std-library client; cloud AI via the system curl |
+| Icons and metadata | Small | |
+
+Rust dependencies are few and deliberate: Tauri, rusqlite, rayon, notify, serde, objc2 (Trash), security-framework (Keychain), thiserror, log. Unsafe code is denied in the crate (`unsafe_code = "deny"`); macOS APIs are called through safe bindings.
+
+---
+
+## 11. Failure handling
+
+| Failure | Result |
+|---------|--------|
+| Crash or quit during a scan | Temp index deleted on next scan; the previous index is still used |
+| Index file damaged | "The index is damaged. Run a new scan." |
+| Folder unreadable during a scan | Recorded, counted, listed with an explanation; scan continues |
+| Settings file unreadable | Defaults are used; a valid save replaces it |
+| `ps` / `lsof` fails or times out | Items are kept ("could not confirm nothing is using it") |
+| Folder too big to verify (> 3 M entries) | Kept |
+| Trash fails for one item | That item is reported; others continue |
+| Cleaner command hangs | Killed after 15 minutes; output shown |
+| AI unavailable, wrong key, quota, offline | Plain note in the Explain dialog; TuezClean's own facts still shown |
+| Lost Full Disk Access | Onboarding screen with the steps |
+
+Every error the UI sees has a `kind` and a plain-language `message`.
+
+---
+
+## 12. Security and privacy summary
+
+- No telemetry, no accounts, no analytics.
+- No network unless you turn on Ask AI. Ollama stays on the Mac; cloud providers are opt-in, HTTPS only, with a warning in Settings.
+- Only paths, names and sizes are ever sent to an AI; never file contents.
+- API keys in the Keychain; never in files, logs, the UI or command lines.
+- Child processes run without a shell, with fixed arguments.
+- Online-only cloud files are never opened; files inside cloud folders are never deleted.
+- Code-level: Rust with `unsafe` denied; strict TypeScript; lint, format, type, and test gates with zero warnings.
+
+---
+
+## 13. Limits and trade-offs
+
+| Choice | Benefit | Cost |
+|--------|---------|------|
+| Snapshot index instead of live totals | Simple, exact, fast queries | Totals are as old as the last scan (43 s to refresh) |
+| Summarized cache folders | 4× smaller index | Files inside them are not searchable from the index |
+| Byte compare instead of hashes | No collision risk, no hash cost | A file in several groups may be read more than once |
+| System curl for cloud AI | 0 bytes added, system TLS | Depends on `/usr/bin/curl` (present on every Mac) |
+| "When in doubt, keep" | Nothing important is lost | Sometimes a safe item is kept and you must remove it in Finder |
+| Self-signed build | No Apple account needed | Downloaders must click "Open Anyway" once |
+| Apple silicon only | Smaller build | Intel Macs not supported |
+
+Possible next steps: incremental index updates from FSEvents, a universal (Intel + Apple silicon) build, notarized releases, Google sign-in for exact Drive matching (phase 9).
+
+---
+
+## 14. Code map (for contributors)
+
+| Area | Folder |
+|------|--------|
+| UI screens / shared components / IPC client | `src/views`, `src/components`, `src/lib/ipc.ts` |
+| Tauri command handlers (thin) | `src-tauri/src/commands` |
+| Scan, index | `src-tauri/src/scanner`, `scan_job.rs`, `index/` |
+| Guard, runtime probe | `src-tauri/src/safety` |
+| Delete, Trash, moves, undo log | `src-tauri/src/actions` |
+| Rules → suggestions | `src-tauri/src/classifier`, `resources/rules.json` |
+| Files, Recents, Spotlight, FSEvents | `src-tauri/src/files` |
+| Duplicates, Drive | `src-tauri/src/duplicates` |
+| Monitor, alerts, trend | `src-tauri/src/monitor` |
+| Explain, AI providers, curl transport | `src-tauri/src/explainer` |
+| Keychain, firmlinks, volume capacity | `src-tauri/src/platform` |
+| Old-name data copy | `src-tauri/src/migrate.rs` |
+
+Tests: Rust unit tests in each module, integration tests in `src-tauri/tests` (temporary folders only), UI tests next to each view. `pnpm gates` runs all of them plus lint, format, type checks and the app build.

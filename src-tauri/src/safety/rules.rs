@@ -134,7 +134,7 @@ impl ProtectedRoots {
             ));
         }
         if related(path, &self.own) {
-            return Some((Protection::DiskPilot, "It is part of DiskPilot itself."));
+            return Some((Protection::TuezClean, "It is part of TuezClean itself."));
         }
         if related(path, &self.user_protected) {
             return Some((

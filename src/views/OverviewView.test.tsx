@@ -326,6 +326,7 @@ describe("smart extras", () => {
         unaffected: "Your code.",
         restore: "Build again.",
         model: "qwen3.5:latest",
+        provider: "ollama",
       },
       aiNote: null,
     });
@@ -348,7 +349,7 @@ describe("unreadable folders", () => {
     ipcMock.getUnreadableFolders.mockResolvedValue(["/private/var/db/x", "/Users/other"]);
     render(<OverviewView />);
     await userEvent.click(await screen.findByRole("button", { name: "2 folders not readable" }));
-    const dialog = await screen.findByRole("dialog", { name: "Folders DiskPilot could not read" });
+    const dialog = await screen.findByRole("dialog", { name: "Folders TuezClean could not read" });
     expect(dialog).toHaveTextContent("This is normal");
     expect(
       await within(dialog).findByRole("list", { name: "Unreadable folders" }),

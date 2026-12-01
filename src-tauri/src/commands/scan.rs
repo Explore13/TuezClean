@@ -21,7 +21,7 @@ pub fn get_scan_state(state: State<'_, Arc<AppState>>) -> ScanState {
     state.scan_state()
 }
 
-/// Capacity of the volume DiskPilot scans (the Data volume on modern macOS).
+/// Capacity of the volume TuezClean scans (the Data volume on modern macOS).
 #[tauri::command]
 pub async fn get_volume_usage(state: State<'_, Arc<AppState>>) -> AppResult<VolumeUsage> {
     volume::volume_usage(state.scan_root())

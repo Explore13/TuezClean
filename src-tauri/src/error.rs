@@ -73,6 +73,8 @@ pub enum AppError {
 
     #[error("Ask AI: {0}")]
     Explainer(String),
+    #[error("Keychain: {0}")]
+    Keychain(String),
 }
 
 impl AppError {
@@ -101,6 +103,7 @@ impl AppError {
             Self::LoginItem(_) => "login_item",
             Self::Cleaner(_) => "cleaner",
             Self::Explainer(_) => "explainer",
+            Self::Keychain(_) => "keychain",
         }
     }
 }

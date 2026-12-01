@@ -40,7 +40,7 @@ pub fn watch_home(
         .map_err(|e| AppError::Watch(e.to_string()))?;
 
     std::thread::Builder::new()
-        .name("diskpilot-recents-watch".into())
+        .name("tuezclean-recents-watch".into())
         .spawn(move || {
             // Ends when the watcher (sender) is dropped.
             while let Ok(first) = rx.recv() {

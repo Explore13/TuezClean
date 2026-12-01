@@ -34,7 +34,7 @@ impl IndexWriter {
     pub fn create(final_path: &Path) -> AppResult<Self> {
         let temp_path = final_path.with_extension("sqlite.tmp");
         if temp_path.exists() {
-            // Leftover from an interrupted scan; it belongs to DiskPilot's own data folder.
+            // Leftover from an interrupted scan; it belongs to TuezClean's own data folder.
             std::fs::remove_file(&temp_path)?;
         }
         let conn = Connection::open(&temp_path)?;
@@ -113,7 +113,7 @@ impl IndexWriter {
         Ok(())
     }
 
-    /// Abandon the scan and remove the temporary file (DiskPilot's own data only).
+    /// Abandon the scan and remove the temporary file (TuezClean's own data only).
     pub fn abort(self) {
         let Self {
             conn, temp_path, ..

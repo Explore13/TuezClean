@@ -167,7 +167,7 @@ export function OrganizeView() {
           {plan.outsideProjects.length > 0 && (
             <InfoList
               title="Code projects outside Workspace"
-              note="DiskPilot never moves code projects. Move them yourself if you want them in ~/Workspace."
+              note="TuezClean never moves code projects. Move them yourself if you want them in ~/Workspace."
               items={plan.outsideProjects.map((p) => ({ path: p, detail: "" }))}
               onReveal={reveal}
               onExplain={explainer.open}

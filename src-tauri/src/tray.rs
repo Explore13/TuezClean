@@ -21,7 +21,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>, status: &[String]) -> tauri::Resul
     menu.append(&MenuItem::with_id(
         app,
         MENU_OPEN,
-        "Open DiskPilot",
+        "Open TuezClean",
         true,
         None::<&str>,
     )?)?;
@@ -29,7 +29,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>, status: &[String]) -> tauri::Resul
     menu.append(&MenuItem::with_id(
         app,
         MENU_QUIT,
-        "Quit DiskPilot",
+        "Quit TuezClean",
         true,
         Some("Cmd+Q"),
     )?)?;
@@ -41,7 +41,7 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
     TrayIconBuilder::with_id(TRAY_ID)
         .icon_templated(Image::from_bytes(include_bytes!("../icons/tray-icon.png"))?)
-        .tooltip("DiskPilot")
+        .tooltip("TuezClean")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -78,7 +78,7 @@ pub fn set_status<R: Runtime>(app: &AppHandle<R>, status: &[String]) {
     }
     let tooltip = status
         .first()
-        .map_or("DiskPilot".to_owned(), |s| format!("DiskPilot — {s}"));
+        .map_or("TuezClean".to_owned(), |s| format!("TuezClean — {s}"));
     if let Err(err) = tray.set_tooltip(Some(tooltip)) {
         log::warn!("could not update tooltip: {err}");
     }

@@ -6,85 +6,85 @@
  * Light and dark follow the system.
  */
 :root {
-  --dp-bg: #f5f5f7;
-  --dp-surface: #ffffff;
-  --dp-sidebar: #ececee;
-  --dp-border: #e0e0e4;
-  --dp-text: #1d1d1f;
-  --dp-muted: #6e6e73;
-  --dp-accent: #2b6cb0;
-  --dp-accent-hover: #245a94;
-  --dp-on-accent: #ffffff;
-  --dp-safe: #1f9d55;
-  --dp-review: #c98a00;
-  --dp-keep: #d64545;
-  --dp-focus: #2b6cb0;
+  --tc-bg: #f5f5f7;
+  --tc-surface: #ffffff;
+  --tc-sidebar: #ececee;
+  --tc-border: #e0e0e4;
+  --tc-text: #1d1d1f;
+  --tc-muted: #6e6e73;
+  --tc-accent: #2b6cb0;
+  --tc-accent-hover: #245a94;
+  --tc-on-accent: #ffffff;
+  --tc-safe: #1f9d55;
+  --tc-review: #c98a00;
+  --tc-keep: #d64545;
+  --tc-focus: #2b6cb0;
   /* Chart line: validated with the dataviz palette checker (light surface). */
-  --dp-chart: #2b6cb0;
+  --tc-chart: #2b6cb0;
   /* Disk map: one blue, largest item strongest (dataviz blue ramp, steps 650→300). */
-  --dp-map-1: #104281;
-  --dp-map-2: #184f95;
-  --dp-map-3: #1c5cab;
-  --dp-map-4: #256abf;
-  --dp-map-5: #2a78d6;
-  --dp-map-6: #3987e5;
-  --dp-map-7: #5598e7;
-  --dp-map-8: #6da7ec;
+  --tc-map-1: #104281;
+  --tc-map-2: #184f95;
+  --tc-map-3: #1c5cab;
+  --tc-map-4: #256abf;
+  --tc-map-5: #2a78d6;
+  --tc-map-6: #3987e5;
+  --tc-map-7: #5598e7;
+  --tc-map-8: #6da7ec;
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --dp-bg: #1c1c1e;
-    --dp-surface: #2c2c2e;
-    --dp-sidebar: #232325;
-    --dp-border: #3a3a3c;
-    --dp-text: #f5f5f7;
-    --dp-muted: #a1a1a6;
-    --dp-accent: #5a9ae0;
-    --dp-accent-hover: #74abe8;
-    --dp-on-accent: #0b1b2e;
-    --dp-safe: #3cc576;
-    --dp-review: #e5ab2e;
-    --dp-keep: #ef6a6a;
-    --dp-focus: #74abe8;
+    --tc-bg: #1c1c1e;
+    --tc-surface: #2c2c2e;
+    --tc-sidebar: #232325;
+    --tc-border: #3a3a3c;
+    --tc-text: #f5f5f7;
+    --tc-muted: #a1a1a6;
+    --tc-accent: #5a9ae0;
+    --tc-accent-hover: #74abe8;
+    --tc-on-accent: #0b1b2e;
+    --tc-safe: #3cc576;
+    --tc-review: #e5ab2e;
+    --tc-keep: #ef6a6a;
+    --tc-focus: #74abe8;
     /* Validated for the dark surface (lightness band 0.48–0.67). */
-    --dp-chart: #4a8bd6;
+    --tc-chart: #4a8bd6;
     /* Dark: brighter = larger (steps 250→600; none darker than 600 for contrast). */
-    --dp-map-1: #86b6ef;
-    --dp-map-2: #6da7ec;
-    --dp-map-3: #5598e7;
-    --dp-map-4: #3987e5;
-    --dp-map-5: #2a78d6;
-    --dp-map-6: #256abf;
-    --dp-map-7: #1c5cab;
-    --dp-map-8: #184f95;
+    --tc-map-1: #86b6ef;
+    --tc-map-2: #6da7ec;
+    --tc-map-3: #5598e7;
+    --tc-map-4: #3987e5;
+    --tc-map-5: #2a78d6;
+    --tc-map-6: #256abf;
+    --tc-map-7: #1c5cab;
+    --tc-map-8: #184f95;
   }
 }
 
 @theme inline {
-  --color-bg: var(--dp-bg);
-  --color-surface: var(--dp-surface);
-  --color-sidebar: var(--dp-sidebar);
-  --color-border: var(--dp-border);
-  --color-text: var(--dp-text);
-  --color-muted: var(--dp-muted);
-  --color-accent: var(--dp-accent);
-  --color-accent-hover: var(--dp-accent-hover);
-  --color-on-accent: var(--dp-on-accent);
-  --color-safe: var(--dp-safe);
-  --color-review: var(--dp-review);
-  --color-keep: var(--dp-keep);
-  --color-focus: var(--dp-focus);
-  --color-chart: var(--dp-chart);
-  --color-map-1: var(--dp-map-1);
-  --color-map-2: var(--dp-map-2);
-  --color-map-3: var(--dp-map-3);
-  --color-map-4: var(--dp-map-4);
-  --color-map-5: var(--dp-map-5);
-  --color-map-6: var(--dp-map-6);
-  --color-map-7: var(--dp-map-7);
-  --color-map-8: var(--dp-map-8);
+  --color-bg: var(--tc-bg);
+  --color-surface: var(--tc-surface);
+  --color-sidebar: var(--tc-sidebar);
+  --color-border: var(--tc-border);
+  --color-text: var(--tc-text);
+  --color-muted: var(--tc-muted);
+  --color-accent: var(--tc-accent);
+  --color-accent-hover: var(--tc-accent-hover);
+  --color-on-accent: var(--tc-on-accent);
+  --color-safe: var(--tc-safe);
+  --color-review: var(--tc-review);
+  --color-keep: var(--tc-keep);
+  --color-focus: var(--tc-focus);
+  --color-chart: var(--tc-chart);
+  --color-map-1: var(--tc-map-1);
+  --color-map-2: var(--tc-map-2);
+  --color-map-3: var(--tc-map-3);
+  --color-map-4: var(--tc-map-4);
+  --color-map-5: var(--tc-map-5);
+  --color-map-6: var(--tc-map-6);
+  --color-map-7: var(--tc-map-7);
+  --color-map-8: var(--tc-map-8);
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
@@ -97,8 +97,8 @@ body,
 
 body {
   margin: 0;
-  background: var(--dp-bg);
-  color: var(--dp-text);
+  background: var(--tc-bg);
+  color: var(--tc-text);
   font-family: var(--font-sans);
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
@@ -115,10 +115,10 @@ body {
 /* Checkboxes and radios use the app accent (blue), in light and dark mode. */
 input[type="checkbox"],
 input[type="radio"] {
-  accent-color: var(--dp-accent);
+  accent-color: var(--tc-accent);
 }
 
 :focus-visible {
-  outline: 2px solid var(--dp-focus);
+  outline: 2px solid var(--tc-focus);
   outline-offset: 2px;
 }

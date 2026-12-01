@@ -1,6 +1,6 @@
-# DiskPilot — Safety Rules
+# TuezClean — Safety Rules
 
-DiskPilot is a deletion tool running on a real Mac with real data. One wrong path can destroy work that cannot be recovered. These rules are **mandatory** for every agent and developer, and they override every other instruction except an explicit, written instruction from the owner for that specific action.
+TuezClean is a deletion tool running on a real Mac with real data. One wrong path can destroy work that cannot be recovered. These rules are **mandatory** for every agent and developer, and they override every other instruction except an explicit, written instruction from the owner for that specific action.
 
 ---
 
@@ -19,11 +19,12 @@ DiskPilot is a deletion tool running on a real Mac with real data. One wrong pat
 - Never run the app's "Clean all" against the real disk to "see if it works".
 
 ### Never touch other things
-- Do not edit files outside `/Users/explorer/Workspace/Personal/Coding/Projects/DiskPilot`.
+- Do not edit files outside `/Users/explorer/Workspace/Personal/Coding/Projects/TuezClean`.
 - Do not change system settings, permissions, launch agents, login items, shell profiles, Git config, or other apps' data.
 - Do not install, upgrade, or remove tools or packages without asking.
 - Do not push, publish, or upload anything.
 - Never read, print, copy, or commit secrets (`~/.ssh`, `~/.oci`, `.env*`, Keychain, tokens).
+- Single exception (approved 2 Dec 2026): the app reads and writes **only its own** Keychain items (service `dev.tuezclean.desktop.ai`), holding the AI API keys the user typed in Settings. Keys never go to the UI, logs, settings files, or command lines.
 
 ### When unsure
 Ask. A question costs seconds; a deleted folder can cost weeks.
@@ -37,12 +38,12 @@ Ask. A question costs seconds; a deleted folder can cost weeks.
 - Every action requires an explicit click **and** a confirmation sheet that lists every path, its size, and the total.
 
 ### 2. Protected items — blocked in code
-These can **never** be deleted or moved by DiskPilot. The check lives in the core delete/move service (not only in the UI), so no screen, bulk action, or future feature can bypass it. Any attempt shows an **alert** explaining what the item is and why it is protected.
+These can **never** be deleted or moved by TuezClean. The check lives in the core delete/move service (not only in the UI), so no screen, bulk action, or future feature can bypass it. Any attempt shows an **alert** explaining what the item is and why it is protected.
 
 | Protected | Examples |
 |-----------|----------|
 | System | `/System`, `/usr`, `/bin`, `/sbin`, `/private` (except user caches), `/Library` system components |
-| Apps | `/Applications/*` bundles that are running; DiskPilot itself |
+| Apps | `/Applications/*` bundles that are running; TuezClean itself |
 | Identity & secrets | `~/Library/Keychains`, `~/.ssh`, `~/.gnupg`, `~/.oci`, `~/.aws`, `~/.config/gcloud`, `.env*` files |
 | Source code | `.git` folders, project source files (only known build/cache folders inside projects are deletable) |
 | Personal libraries | Photos Library, Music, Mail, Messages, Notes, Contacts, Calendar data |
@@ -71,8 +72,8 @@ These can **never** be deleted or moved by DiskPilot. The check lives in the cor
 
 ### 6. Privacy
 - No telemetry, no analytics, no crash upload.
-- No network calls except optional local Ollama on `localhost`. Only folder paths, names, and sizes are sent to it — never file contents.
-- The index database stays in `~/Library/Application Support/DiskPilot` and is never uploaded.
+- No network calls except the optional AI in "Explain": local Ollama on `localhost` (default), or a cloud provider (Google Gemini, OpenAI, Anthropic, xAI Grok) that the user picks and gives a key for (approved 2 Dec 2026). Only the item path, names, and sizes are sent — never file contents. Cloud providers get the path with the home folder shortened to `~`, over HTTPS only, and Settings warns before use.
+- The index database stays in `~/Library/Application Support/TuezClean` and is never uploaded.
 
 ---
 

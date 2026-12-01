@@ -148,10 +148,10 @@ fn check<R: Runtime>(app: &AppHandle<R>, state: &AppState, state_path: &Path) {
         };
         let tail = match totals {
             Some((safe, _)) if safe > 0 => format!(
-                " {} is safe to clean. Open DiskPilot from the menu bar.",
+                " {} is safe to clean. Open TuezClean from the menu bar.",
                 gb(u64::try_from(safe).unwrap_or(0))
             ),
-            _ => " Open DiskPilot from the menu bar to see what uses space.".into(),
+            _ => " Open TuezClean from the menu bar to see what uses space.".into(),
         };
         notify(
             app,
@@ -163,11 +163,11 @@ fn check<R: Runtime>(app: &AppHandle<R>, state: &AppState, state_path: &Path) {
     if rules::digest_due(&prefs, &mut ms, now) {
         let body = match totals {
             Some((safe, review)) => format!(
-                "You can free {} safely, and {} more after a quick review. Open DiskPilot from the menu bar.",
+                "You can free {} safely, and {} more after a quick review. Open TuezClean from the menu bar.",
                 gb(u64::try_from(safe).unwrap_or(0)),
                 gb(u64::try_from(review).unwrap_or(0))
             ),
-            None => "Scan your Mac in DiskPilot to see old caches and unused data you can remove."
+            None => "Scan your Mac in TuezClean to see old caches and unused data you can remove."
                 .into(),
         };
         notify(app, "Weekly cleanup reminder", &body);
@@ -186,7 +186,7 @@ pub fn start<R: Runtime>(
     let thread_app = app.clone();
     let thread_state = Arc::clone(&state);
     let spawned = std::thread::Builder::new()
-        .name("diskpilot-monitor".into())
+        .name("tuezclean-monitor".into())
         .spawn(move || {
             let mut wait = FIRST_CHECK_AFTER;
             loop {

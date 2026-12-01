@@ -4,8 +4,10 @@ import { NumberField } from "../components/NumberField";
 import { SafetyDot } from "../components/SafetyDot";
 import { formatBytes, formatDate } from "../lib/format";
 import {
+  CLOUD_AI,
   ipc,
   toIpcError,
+  type AiProvider,
   type BuildInfo,
   type Level,
   type Settings,
@@ -36,7 +38,7 @@ const COLOUR_GUIDE: { level: Level; title: string; detail: string }[] = [
     level: "keep",
     title: "Red — protected, keep",
     detail:
-      "System files, secrets, code projects, personal libraries and cloud folders. DiskPilot never deletes these.",
+      "System files, secrets, code projects, personal libraries and cloud folders. TuezClean never deletes these.",
   },
 ];
 
@@ -205,7 +207,7 @@ export function SettingsView({ settings, updateSettings, replaceSettings }: Prop
                     .sendTestAlert()
                     .then(() => {
                       setMessage({
-                        text: "Test alert sent. If nothing appeared, allow DiskPilot in System Settings → Notifications.",
+                        text: "Test alert sent. If nothing appeared, allow TuezClean in System Settings → Notifications.",
                         error: false,
                       });
                     })
@@ -235,7 +237,7 @@ export function SettingsView({ settings, updateSettings, replaceSettings }: Prop
 
           <Section title="Startup">
             <Check
-              label="Open DiskPilot in the menu bar when I log in"
+              label="Open TuezClean in the menu bar when I log in"
               checked={settings.openAtLogin}
               onChange={(v) => {
                 ipc.setOpenAtLogin(v).then(replaceSettings).catch(report);
@@ -243,13 +245,13 @@ export function SettingsView({ settings, updateSettings, replaceSettings }: Prop
             />
           </Section>
 
-          <Section title="Ask AI (on this Mac)">
+          <Section title="Ask AI">
             <AiSettings settings={settings} updateSettings={updateSettings} />
           </Section>
 
           <Section title="Google Drive">
             <p className="text-muted">
-              DiskPilot uses your local Google Drive folder (Drive for desktop) — no sign-in,
+              TuezClean uses your local Google Drive folder (Drive for desktop) — no sign-in,
               nothing uploaded.
             </p>
             <label className="mt-2 flex items-center gap-2 text-muted">
@@ -301,7 +303,7 @@ export function SettingsView({ settings, updateSettings, replaceSettings }: Prop
             </Section>
           )}
 
-          {build && <p className="text-[12px] text-muted">DiskPilot {build.version}</p>}
+          {build && <p className="text-[12px] text-muted">TuezClean {build.version}</p>}
         </div>
       </div>
     </main>
@@ -309,6 +311,61 @@ export function SettingsView({ settings, updateSettings, replaceSettings }: Prop
 }
 
 function AiSettings({ settings, updateSettings }: Pick<Props, "settings" | "updateSettings">) {
+  const provider = settings.aiProvider;
+  const cloud = CLOUD_AI.find((c) => c.id === provider);
+  return (
+    <>
+      <p className="mb-2 text-muted">
+        Adds a detailed answer to “Explain”: what an item is, what breaks if you delete it, and how
+        to get it back. Only paths and the names and sizes of items inside are shared — never file
+        contents. TuezClean’s safety rules still decide what can be removed.
+      </p>
+      <Check
+        label="Use AI in “Explain”"
+        checked={settings.aiEnabled}
+        onChange={(v) => {
+          void updateSettings((s) => ({ ...s, aiEnabled: v }));
+        }}
+      />
+      <div
+        className={`ml-6 mt-1 space-y-2 ${settings.aiEnabled ? "" : "pointer-events-none opacity-50"}`}
+      >
+        <Row label="AI">
+          <select
+            aria-label="AI provider"
+            className="h-7 rounded-md border border-border bg-surface px-1.5"
+            value={provider}
+            onChange={(e) => {
+              const next = e.target.value as AiProvider;
+              void updateSettings((s) => ({ ...s, aiProvider: next }));
+            }}
+          >
+            <option value="ollama">Ollama (on this Mac)</option>
+            {CLOUD_AI.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </Row>
+        {cloud ? (
+          <CloudAiSettings
+            key={cloud.id}
+            provider={cloud.id}
+            label={cloud.label}
+            defaultModel={cloud.defaultModel}
+            settings={settings}
+            updateSettings={updateSettings}
+          />
+        ) : (
+          <OllamaSettings settings={settings} updateSettings={updateSettings} />
+        )}
+      </div>
+    </>
+  );
+}
+
+function OllamaSettings({ settings, updateSettings }: Pick<Props, "settings" | "updateSettings">) {
   const [models, setModels] = useState<string[] | null>(null);
   const [reason, setReason] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -331,21 +388,8 @@ function AiSettings({ settings, updateSettings }: Pick<Props, "settings" | "upda
   }, [check]);
   return (
     <>
-      <p className="mb-2 text-muted">
-        Explains unknown folders using Ollama on this Mac. Only folder paths and the names and sizes
-        of items inside are shared with it — never file contents, and nothing leaves your Mac.
-      </p>
-      <Check
-        label="Show “Explain” on folders"
-        checked={settings.aiEnabled}
-        onChange={(v) => {
-          void updateSettings((s) => ({ ...s, aiEnabled: v }));
-        }}
-      />
-      <div
-        className={`ml-6 mt-1 flex items-center gap-2 ${settings.aiEnabled ? "" : "pointer-events-none opacity-50"}`}
-      >
-        <span>Model</span>
+      <p className="text-[12px] text-muted">Runs on this Mac. Nothing leaves your Mac.</p>
+      <Row label="Model">
         <select
           aria-label="AI model"
           className="h-7 rounded-md border border-border bg-surface px-1.5"
@@ -362,8 +406,8 @@ function AiSettings({ settings, updateSettings }: Pick<Props, "settings" | "upda
             </option>
           ))}
         </select>
-      </div>
-      <div className="mt-3 flex items-center gap-2" role="status" aria-label="Ollama status">
+      </Row>
+      <div className="flex items-center gap-2" role="status" aria-label="Ollama status">
         <span className={`text-[12px] ${reason !== null ? "text-review" : "text-muted"}`}>
           {models === null || checking
             ? "Checking Ollama…"
@@ -382,6 +426,151 @@ function AiSettings({ settings, updateSettings }: Pick<Props, "settings" | "upda
           }}
         >
           Check Ollama
+        </Button>
+      </div>
+    </>
+  );
+}
+
+type TestState =
+  | { status: "idle" }
+  | { status: "busy"; message: string }
+  | { status: "ok"; message: string }
+  | { status: "error"; message: string };
+
+function CloudAiSettings({
+  provider,
+  label,
+  defaultModel,
+  settings,
+  updateSettings,
+}: Pick<Props, "settings" | "updateSettings"> & {
+  provider: AiProvider;
+  label: string;
+  defaultModel: string;
+}) {
+  const [keySaved, setKeySaved] = useState<boolean | null>(null);
+  const [keyDraft, setKeyDraft] = useState("");
+  const [model, setModel] = useState(settings.aiModels[provider] ?? "");
+  const [test, setTest] = useState<TestState>({ status: "idle" });
+
+  useEffect(() => {
+    let live = true;
+    ipc
+      .getAiKeys()
+      .then((saved) => {
+        if (live) setKeySaved(saved.includes(provider));
+      })
+      .catch((err: unknown) => {
+        if (live) setTest({ status: "error", message: toIpcError(err).message });
+      });
+    return () => {
+      live = false;
+    };
+  }, [provider]);
+
+  const run = (message: string, action: () => Promise<string>) => {
+    setTest({ status: "busy", message });
+    action()
+      .then((done) => {
+        setTest({ status: "ok", message: done });
+      })
+      .catch((err: unknown) => {
+        setTest({ status: "error", message: toIpcError(err).message });
+      });
+  };
+
+  const saveModel = () => {
+    const value = model.trim();
+    void updateSettings((s) => ({ ...s, aiModels: { ...s.aiModels, [provider]: value } }));
+  };
+
+  return (
+    <>
+      <p className="rounded-md border border-border bg-bg p-2 text-[12px] text-muted">
+        Paths (your home folder shown as ~) and the names and sizes of items inside are sent to{" "}
+        {label} over the internet. Never file contents. Your API key is stored in the macOS
+        Keychain, and {label} may charge for its use.
+      </p>
+      <Row label="API key">
+        <input
+          type="password"
+          aria-label={`${label} API key`}
+          autoComplete="off"
+          spellCheck={false}
+          className="h-7 w-64 rounded-md border border-border bg-surface px-2"
+          placeholder={keySaved === true ? "Saved in Keychain" : "Paste your API key"}
+          value={keyDraft}
+          onChange={(e) => {
+            setKeyDraft(e.target.value);
+          }}
+        />
+        <Button
+          disabled={keyDraft.trim() === ""}
+          onClick={() => {
+            run("Saving…", () =>
+              ipc.setAiKey(provider, keyDraft).then(() => {
+                setKeyDraft("");
+                setKeySaved(true);
+                return "API key saved in Keychain.";
+              }),
+            );
+          }}
+        >
+          Save key
+        </Button>
+        {keySaved === true && (
+          <Button
+            onClick={() => {
+              run("Removing…", () =>
+                ipc.deleteAiKey(provider).then(() => {
+                  setKeySaved(false);
+                  return "API key removed.";
+                }),
+              );
+            }}
+          >
+            Remove key
+          </Button>
+        )}
+      </Row>
+      <Row label="Model">
+        <input
+          aria-label={`${label} model`}
+          spellCheck={false}
+          className="h-7 w-64 rounded-md border border-border bg-surface px-2"
+          placeholder={defaultModel}
+          value={model}
+          onChange={(e) => {
+            setModel(e.target.value);
+          }}
+          onBlur={saveModel}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") saveModel();
+          }}
+        />
+        <span className="text-[12px] text-muted">Empty = {defaultModel}</span>
+      </Row>
+      <div className="flex items-center gap-2" role="status" aria-label={`${label} status`}>
+        <span className={`text-[12px] ${test.status === "error" ? "text-review" : "text-muted"}`}>
+          {test.status === "idle"
+            ? keySaved === null
+              ? "Checking Keychain…"
+              : keySaved
+                ? "API key saved."
+                : "No API key saved yet."
+            : test.message}
+        </span>
+        <Button
+          className="ml-auto"
+          disabled={keySaved !== true || test.status === "busy"}
+          onClick={() => {
+            run(`Asking ${label}…`, () =>
+              ipc.testAi(provider, model.trim()).then((m) => `Works · ${m} answered.`),
+            );
+          }}
+        >
+          Test
         </Button>
       </div>
     </>

@@ -113,7 +113,7 @@ export function ConfirmCommandFlow({ title, description, command, run, onClose }
       }
     >
       <p className="mb-3">{description}</p>
-      <p className="mb-1 text-[12px] text-muted">DiskPilot will run exactly this command:</p>
+      <p className="mb-1 text-[12px] text-muted">TuezClean will run exactly this command:</p>
       <code
         aria-label="Command"
         className="selectable block rounded-md border border-border bg-bg p-2 font-mono text-[12px] break-all"

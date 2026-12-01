@@ -196,7 +196,7 @@ export function OverviewView() {
         <section className="flex flex-1 flex-col items-center justify-center text-center">
           <h2 className="text-base font-semibold">See what uses your space</h2>
           <p className="mt-1 max-w-sm text-muted">
-            DiskPilot reads only sizes and dates. Nothing is changed. The first scan of a full disk
+            TuezClean reads only sizes and dates. Nothing is changed. The first scan of a full disk
             can take a minute.
           </p>
           <Button variant="primary" className="mt-4" onClick={() => void scan.start()}>
@@ -278,7 +278,7 @@ export function OverviewView() {
       {unreadable !== null && (
         <Modal
           key="unreadable"
-          title="Folders DiskPilot could not read"
+          title="Folders TuezClean could not read"
           onClose={() => {
             setUnreadable(null);
           }}
@@ -296,7 +296,7 @@ export function OverviewView() {
           <p className="mb-3 text-muted">
             This is normal. macOS protects these folders even with Full Disk Access (system data,
             other users, some app containers). Nothing is wrong; their sizes are just not counted.
-            DiskPilot never removes anything there.
+            TuezClean never removes anything there.
           </p>
           {unreadable === undefined ? (
             <p role="status" className="text-muted">

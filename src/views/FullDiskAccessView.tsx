@@ -10,12 +10,12 @@ interface Props {
 
 const STEPS = [
   "Click “Open System Settings”.",
-  "Turn on DiskPilot in the Full Disk Access list (add it with + if missing).",
-  "Come back here. DiskPilot checks again automatically.",
+  "Turn on TuezClean in the Full Disk Access list (add it with + if missing).",
+  "Come back here. TuezClean checks again automatically.",
 ];
 
 /**
- * First-run screen. DiskPilot cannot see sizes of protected folders (Mail, Safari,
+ * First-run screen. TuezClean cannot see sizes of protected folders (Mail, Safari,
  * other apps' data) without Full Disk Access, so the rest of the app waits for it.
  */
 export function FullDiskAccessView({ status, onRecheck }: Props) {
@@ -59,7 +59,7 @@ export function FullDiskAccessView({ status, onRecheck }: Props) {
       <section className="w-full max-w-md rounded-xl border border-border bg-surface p-6 shadow-sm">
         <h1 className="text-lg font-semibold">Allow Full Disk Access</h1>
         <p className="mt-2 text-muted">
-          DiskPilot needs Full Disk Access to measure every folder on your Mac, including hidden
+          TuezClean needs Full Disk Access to measure every folder on your Mac, including hidden
           ones. It only reads file sizes and dates. Nothing is deleted or changed without your click
           and confirmation.
         </p>
@@ -72,13 +72,13 @@ export function FullDiskAccessView({ status, onRecheck }: Props) {
 
         {status === "unknown" && (
           <p role="status" className="mt-4 text-review">
-            DiskPilot could not confirm access on this Mac. Grant it anyway, then check again.
+            TuezClean could not confirm access on this Mac. Grant it anyway, then check again.
           </p>
         )}
 
         {checkedOnce && status !== "granted" && (
           <p role="status" className="mt-4 text-muted">
-            Still not allowed. If you already turned it on, quit and reopen DiskPilot so macOS
+            Still not allowed. If you already turned it on, quit and reopen TuezClean so macOS
             applies the change.
           </p>
         )}

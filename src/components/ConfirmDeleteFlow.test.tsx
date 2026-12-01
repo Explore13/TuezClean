@@ -250,7 +250,7 @@ describe("ConfirmDeleteFlow", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Delete failed: nothing selected");
   });
 
-  it("explains an item with DiskPilot's rule even when Ask AI is off", async () => {
+  it("explains an item with TuezClean's rule even when Ask AI is off", async () => {
     ipcMock.explainItem.mockResolvedValue({
       protected: null,
       rule: {
@@ -290,6 +290,7 @@ describe("ConfirmDeleteFlow", () => {
         unaffected: "Your projects and Xcode.",
         restore: "Archive the project again.",
         model: "qwen3.5:latest",
+        provider: "ollama",
       },
       aiNote: null,
     });

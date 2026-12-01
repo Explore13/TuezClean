@@ -1,4 +1,4 @@
-# DiskPilot — Plan
+# TuezClean — Plan
 
 A lightweight macOS menu bar app that shows where your storage goes, tells you what is safe to delete, finds local copies of files already in Google Drive, alerts you when the disk fills up, and deletes with one click — but **never deletes anything on its own**.
 
@@ -57,7 +57,7 @@ Decided 30 Nov 2026: **Tauri 2** (Rust core + React/TypeScript UI). Not Swift.
 | Scanner | Parallel directory walk in Rust (rayon work-stealing), `lstat` per entry, never follows symlinks, never opens file contents, stays on one volume. Scans the Data volume (`/System/Volumes/Data`) and shows Finder paths via `/usr/share/firmlinks` | Fastest metadata read; safe; no double counting |
 | Sizes | Allocated size = `st_blocks × 512` (handles sparse files); hard links counted once (dev+inode) | Matches what deleting actually frees |
 | Live updates | **FSEvents** via `notify` crate | Re-scan only changed folders |
-| Index storage | **SQLite** via `rusqlite` (bundled) in `~/Library/Application Support/dev.diskpilot.desktop/index.sqlite`; each scan writes a temp file then atomically replaces it | Fast queries, instant app start |
+| Index storage | **SQLite** via `rusqlite` (bundled) in `~/Library/Application Support/dev.tuezclean.desktop/index.sqlite`; each scan writes a temp file then atomically replaces it | Fast queries, instant app start |
 | "Last used" / Recents | Spotlight via built-in `/usr/bin/mdfind` (+ `mdfind -live`) | No extra dependency, live updates |
 | Move to Trash | `NSFileManager trashItemAtURL` (via `objc2-foundation`) — returns the Trash location, enabling exact undo | Native Trash behaviour + undo |
 | Free space | `NSURLVolumeAvailableCapacityForImportantUsageKey` (via `objc2-foundation`) | Matches Finder / About This Mac |
@@ -65,7 +65,7 @@ Decided 30 Nov 2026: **Tauri 2** (Rust core + React/TypeScript UI). Not Swift.
 | Notifications | `tauri-plugin-notification` | Native macOS notifications |
 | Google Drive | Local Drive for desktop folder (`~/Library/CloudStorage/GoogleDrive-…`); Google API later (Phase 9) | See §6 |
 | Optional AI | **Ollama** on `localhost:11434` | Explains unknown folders; data never leaves the Mac |
-| Signing | **Self-signed local certificate** ("DiskPilot Local Signing"), no Apple account | Stable signature keeps Full Disk Access granted across rebuilds |
+| Signing | **Self-signed local certificate** ("TuezClean Local Signing"), no Apple account | Stable signature keeps Full Disk Access granted across rebuilds |
 | Distribution | Local build only, **not** App Store | Sandbox would block full-disk scanning and cleanup commands |
 | Quality tools | ESLint + `tsc --noEmit` + Vitest (UI); `cargo clippy -D warnings` + `cargo fmt --check` + `cargo test` (Rust) | See CLAUDE.md Gates |
 
@@ -80,7 +80,7 @@ Permission needed: **Full Disk Access** (the app guides the user to System Setti
 ## 4. Architecture
 
 ```
-┌──────────────────────────── DiskPilot.app ────────────────────────────┐
+┌──────────────────────────── TuezClean.app ────────────────────────────┐
 │                                                                       │
 │  Menu bar UI ─┐                                                       │
 │  Main window ─┼──▶ ViewModels ──▶ Core services                       │
@@ -173,7 +173,7 @@ When built:
 - **Offline files**: Drive files marked "Available offline" use local space → suggest switching big ones back to "online only" (frees space, keeps file in Drive) instead of deleting.
 - Results show as 🟡 "Already in Google Drive — `My Drive/Projects/report.pdf`".
 - Google Docs/Sheets/Slides have no real file/MD5 → skipped.
-- **Never delete files *inside* the Drive folder** from DiskPilot — that deletes them from Drive too. Show a clear warning; only offer "make online-only".
+- **Never delete files *inside* the Drive folder** from TuezClean — that deletes them from Drive too. Show a clear warning; only offer "make online-only".
 
 ---
 
@@ -209,7 +209,7 @@ Free space is read with `volumeAvailableCapacityForImportantUsage` (includes pur
   - 🔴 items cannot be bulk-deleted.
   - Check the file is not open (`lsof`) and not inside a running app.
   - **Action log** with undo (put back from Trash) for 30 days.
-  - Option: empty Trash only for DiskPilot-trashed items.
+  - Option: empty Trash only for TuezClean-trashed items.
 
 ---
 
@@ -227,7 +227,7 @@ Free space is read with `volumeAvailableCapacityForImportantUsage` (includes pur
 
 ### Reorganize (suggestions only, always previewed)
 - **Downloads / Desktop:** group by type and age (`Installers/`, `Images/`, `PDFs/`, `Archive/2025/`).
-- **Scattered projects:** detect code projects outside `~/Workspace` and **list them with Reveal only** — SAFETY.md forbids DiskPilot from moving source code (decided 30 Nov 2026).
+- **Scattered projects:** detect code projects outside `~/Workspace` and **list them with Reveal only** — SAFETY.md forbids TuezClean from moving source code (decided 30 Nov 2026).
 - **Empty folders**, deeply nested single-child folders, duplicate folders.
 - **Dry-run view:** "Before → After" tree; apply all, apply selected, or skip. Every move is logged and undoable.
 
@@ -247,7 +247,7 @@ A fast, simple browser so every file and folder — including hidden ones — is
 
 ### Recents (main screen)
 - Shows **all recently used files and folders** in your home folder (where personal files live) — opened, created, modified, or downloaded — not just what Finder's Recents shows. Noise is filtered out: `~/Library`, `.git`, `.Trash`, `.cache`, build output (`target`, `build`, `dist`), cache folders (`node_modules` etc.), and hidden folders unless "Show hidden" is on. Newest 2,000 shown.
-- Source: Spotlight metadata (`kMDItemLastUsedDate`, `kMDItemDateAdded`) via `mdfind` / `mdfind -live`, plus the DiskPilot index for created/modified dates. Live-updating, no polling.
+- Source: Spotlight metadata (`kMDItemLastUsedDate`, `kMDItemDateAdded`) via `mdfind` / `mdfind -live`, plus the TuezClean index for created/modified dates. Live-updating, no polling.
 - **Sort by:** last opened · date modified · date created · date added · name · size · kind (ascending/descending, remembered).
 - **Filter:** time range (today · 7 days · 30 days · custom) · type (documents, images, videos, code, archives, installers, folders) · location.
 - **Group by** (optional): day · type · folder.
@@ -264,14 +264,14 @@ A fast, simple browser so every file and folder — including hidden ones — is
 
 **Menu bar popover** (always one click away)
 ```
-DiskPilot                    286 GB free of 994 GB  ███████░░░ 69% used
+TuezClean                    286 GB free of 994 GB  ███████░░░ 69% used
 ──────────────────────────────────────────────────────────
 🟢 Safe to clean          247 GB   [Clean…]
 🟡 Review                  96 GB   [Review…]
 ☁️ Already in Drive         4 GB   [Review…]
 ──────────────────────────────────────────────────────────
 Biggest:  .turbo (terra-admin-nxt) 88 GB · .turbo (connect-next) 63 GB
-Last scan 2 min ago                     [Open DiskPilot]
+Last scan 2 min ago                     [Open TuezClean]
 ```
 
 **Main window — sidebar**
@@ -327,7 +327,7 @@ Techniques: known cache folders (`node_modules`, `.turbo`, `.next`, `.gradle`, `
 
 - Never auto-deletes or auto-moves. Suggestions only.
 - Trash by default, undo log, 🔴 protection list, open-file check.
-- Everything stays on the Mac. Google access is read-only metadata. AI is local Ollama only.
+- Everything stays on the Mac. Google access is read-only metadata. AI is local Ollama by default; a cloud provider (Gemini, OpenAI, Anthropic, Grok) is optional and opt-in, with the key in the Keychain (added 2 Dec 2026).
 - Excluded folders list (e.g. client projects you never want touched).
 - No telemetry.
 
@@ -336,7 +336,7 @@ Techniques: known cache folders (`node_modules`, `.turbo`, `.next`, `.gradle`, `
 ## 14. Project structure
 
 ```
-DiskPilot/
+TuezClean/
 ├── PLAN.md  CLAUDE.md  SAFETY.md
 ├── package.json  pnpm-lock.yaml  vite.config.ts  tsconfig.json  eslint.config.js
 ├── src/                       React UI
@@ -376,4 +376,4 @@ DiskPilot/
 7. Git: local repo, **one commit per finished phase**, never pushed, **no AI co-author line**.
 8. Database: SQLite via `rusqlite`.
 3. Google Drive: **local folder only for now** (Mode A, no sign-in). Google sign-in (Mode B) is **skipped for now**, but the code is structured so it can be added later as an optional Settings toggle.
-4. Name: **DiskPilot**.
+4. Name: **TuezClean** (renamed from DiskPilot on 2 Dec 2026 because that name was taken on GitHub; old data is copied once from `dev.diskpilot.desktop`).

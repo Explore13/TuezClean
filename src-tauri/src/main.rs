@@ -1,3 +1,3 @@
 fn main() {
-    diskpilot_lib::run();
+    tuezclean_lib::run();
 }

@@ -1,6 +1,6 @@
-**Repo:** DiskPilot — macOS 26+ menu bar app (Tauri 2: Rust core + React 19/TypeScript/Tailwind UI, SQLite via rusqlite, pnpm) for storage insight and safe cleanup.
+**Repo:** TuezClean — macOS 26+ menu bar app (Tauri 2: Rust core + React 19/TypeScript/Tailwind UI, SQLite via rusqlite, pnpm) for storage insight and safe cleanup.
 
-# DiskPilot — working rules for every agent and developer
+# TuezClean — working rules for every agent and developer
 
 ## Read first
 
@@ -27,7 +27,7 @@
 - **Double confirmation for every delete:** review modal (all paths + sizes) then confirm modal; `Cancel` is always default; type `DELETE` for permanent or large actions.
 - **Trash by default.** Permanent delete is a separate, explicit option. Every action goes to the action log with undo.
 - **Google Drive folder:** never delete files inside `~/Library/CloudStorage/GoogleDrive-*`; only offer "make online-only". Never read dataless (online-only) placeholders — that triggers downloads.
-- **Privacy:** no telemetry, no network calls except optional local Ollama (`localhost:11434`). Google sign-in is out of scope until explicitly requested (Phase 9).
+- **Privacy:** no telemetry, no network calls except the optional AI in Explain (local Ollama at `localhost:11434`, or a cloud provider the user picks, see SAFETY.md). Google sign-in is out of scope until explicitly requested (Phase 9).
 - **Low-storage alert threshold:** < 20% free (configurable), critical < 10%.
 
 ## Engineering rules

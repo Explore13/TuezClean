@@ -142,7 +142,7 @@ export function CleanupView({ settings, updateSettings }: Props) {
           </p>
         ) : categories === null ? (
           <p className="p-4 text-muted">
-            Run a scan in Overview first. DiskPilot suggests cleanups from the scan.
+            Run a scan in Overview first. TuezClean suggests cleanups from the scan.
           </p>
         ) : visible.length === 0 ? (
           <p className="p-4 text-muted">Nothing here right now.</p>
@@ -402,7 +402,7 @@ function KeepPanel({ settings, updateSettings }: Props) {
   return (
     <div className="max-w-2xl space-y-4">
       <p className="text-muted">
-        DiskPilot never removes these. Trying to shows an alert explaining why. This is enforced in
+        TuezClean never removes these. Trying to shows an alert explaining why. This is enforced in
         the app’s core, not just hidden in the interface.
       </p>
       <ul className="space-y-2">
@@ -423,7 +423,7 @@ function KeepPanel({ settings, updateSettings }: Props) {
         <h2 className="mb-2 font-semibold">Your protected folders</h2>
         {settings.protectedPaths.length === 0 ? (
           <p className="mb-2 text-muted">
-            None yet. Add folders you never want DiskPilot to touch.
+            None yet. Add folders you never want TuezClean to touch.
           </p>
         ) : (
           <ul className="mb-2 space-y-1">

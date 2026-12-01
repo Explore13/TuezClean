@@ -10,7 +10,7 @@ const METHOD_LABEL: Record<HistoryEntry["method"], string> = {
   move: "Moved by Organize",
 };
 
-/** Everything DiskPilot removed in the last 30 days, with undo for Trash moves. */
+/** Everything TuezClean removed in the last 30 days, with undo for Trash moves. */
 export function HistoryView() {
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);

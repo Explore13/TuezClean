@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use diskpilot_lib::testing::{
+use tuezclean_lib::testing::{
     DisplayPaths, IndexReader, ScanOutcome, ScanProgress, SearchQuery, like_pattern, run_scan,
 };
 

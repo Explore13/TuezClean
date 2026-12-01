@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render DiskPilot's app icon and menu bar (tray) icon as transparent PNGs.
+"""Render TuezClean's app icon and menu bar (tray) icon as transparent PNGs.
 
 No third-party packages: shapes are drawn with signed distance functions and
 analytic anti-aliasing, then written as RGBA PNG with zlib.

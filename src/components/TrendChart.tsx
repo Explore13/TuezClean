@@ -51,7 +51,7 @@ export function TrendChart({ points }: { points: TrendPoint[] }) {
   if (points.length < 2) {
     return (
       <p className="text-[12px] text-muted">
-        Free-space history appears here after DiskPilot has run for a couple of days.
+        Free-space history appears here after TuezClean has run for a couple of days.
       </p>
     );
   }

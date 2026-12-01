@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
-use diskpilot_lib::testing::{DisplayPaths, IndexReader, ScanOutcome, ScanProgress, run_scan};
+use tuezclean_lib::testing::{DisplayPaths, IndexReader, ScanOutcome, ScanProgress, run_scan};
 
 fn main() -> ExitCode {
     let Some(root) = std::env::args_os().nth(1).map(PathBuf::from) else {

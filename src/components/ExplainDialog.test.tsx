@@ -50,6 +50,7 @@ describe("Explain dialog", () => {
         unaffected: "The installed app.",
         restore: "Download it again.",
         model: "qwen3.5:latest",
+        provider: "ollama",
       },
       aiNote: null,
     });

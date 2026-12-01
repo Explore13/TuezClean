@@ -33,7 +33,7 @@ pub enum Protection {
     SourceCode,
     PersonalLibrary,
     CloudFolder,
-    DiskPilot,
+    TuezClean,
     UserProtected,
     RunningApp,
     InUse,
@@ -56,7 +56,7 @@ pub struct Guard {
 }
 
 impl Guard {
-    /// `own` are DiskPilot's own locations (app bundle, data folder); `user_protected` comes from settings.
+    /// `own` are TuezClean's own locations (app bundle, data folder); `user_protected` comes from settings.
     pub fn new(
         home: &Path,
         display: DisplayPaths,
@@ -92,7 +92,7 @@ impl Guard {
             Err(_) => Err(block(
                 Protection::Unverifiable,
                 path,
-                "DiskPilot could not check running apps and open files, so it is kept.",
+                "TuezClean could not check running apps and open files, so it is kept.",
             )),
         }
     }
@@ -119,7 +119,7 @@ impl Guard {
                 return Err(block(
                     Protection::Unverifiable,
                     &shown,
-                    "DiskPilot could not check running apps, so it is kept.",
+                    "TuezClean could not check running apps, so it is kept.",
                 ));
             }
         }
@@ -133,7 +133,7 @@ impl Guard {
             Err(_) => Err(block(
                 Protection::Unverifiable,
                 &shown,
-                "DiskPilot could not confirm that nothing is using it, so it is kept.",
+                "TuezClean could not confirm that nothing is using it, so it is kept.",
             )),
         }
     }
@@ -194,7 +194,7 @@ impl Guard {
                 return Err(block(
                     Protection::Unverifiable,
                     shown,
-                    "Some folders inside could not be read, so DiskPilot cannot confirm it is safe.",
+                    "Some folders inside could not be read, so TuezClean cannot confirm it is safe.",
                 ));
             };
             for entry in entries.flatten() {

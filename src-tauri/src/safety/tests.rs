@@ -216,11 +216,11 @@ fn blocks_source_code_but_not_project_caches() {
 }
 
 #[test]
-fn blocks_diskpilot_and_user_protected_paths() {
+fn blocks_tuezclean_and_user_protected_paths() {
     let e = env();
     assert_eq!(
         e.guard.check(&e.data).err().map(|b| b.protection),
-        Some(Protection::DiskPilot)
+        Some(Protection::TuezClean)
     );
     assert_eq!(
         protection(&e, "Projects/locked"),

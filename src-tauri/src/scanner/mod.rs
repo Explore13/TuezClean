@@ -159,7 +159,7 @@ pub fn scan<S: RecordSink>(
     // Deep trees (node_modules) recurse deeply; give workers generous stacks.
     let pool = rayon::ThreadPoolBuilder::new()
         .stack_size(16 * 1024 * 1024)
-        .thread_name(|i| format!("diskpilot-scan-{i}"))
+        .thread_name(|i| format!("tuezclean-scan-{i}"))
         .build()
         .map_err(|err| ScanError::Pool(err.to_string()))?;
 

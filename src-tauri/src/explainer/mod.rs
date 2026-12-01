@@ -1,6 +1,11 @@
-//! "What is this folder?" using the local Ollama server. Privacy: only the folder path and
-//! the names and sizes of its largest items are sent, never file contents, and only to
-//! 127.0.0.1. Uses a minimal HTTP/1.1 client from the standard library (no extra dependency).
+//! "What is this?" using an AI model: the local Ollama server (default) or a cloud provider the
+//! user picked in Settings. Privacy: only the item's path and the names and sizes of its largest
+//! items are sent, never file contents. Cloud providers get the path with the home folder shortened
+//! to `~`. Ollama is called with a minimal HTTP/1.1 client from the standard library, cloud
+//! providers through the built-in curl (no extra dependency).
+
+pub mod cloud;
+pub mod provider;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -11,6 +16,7 @@ use serde::Serialize;
 
 use crate::classifier::Level;
 use crate::error::{AppError, AppResult};
+pub use provider::AiProvider;
 
 const OLLAMA: ([u8; 4], u16) = ([127, 0, 0, 1], 11434);
 const TIMEOUT: Duration = Duration::from_secs(90);
@@ -33,6 +39,7 @@ pub struct Explanation {
     /// How to get it back.
     pub restore: String,
     pub model: String,
+    pub provider: AiProvider,
 }
 
 /// Name and size (bytes, `None` for folders without a known size) of the largest items.
@@ -215,23 +222,65 @@ fn post_generate(model: &str, prompt: &str) -> AppResult<String> {
         .ok_or_else(|| AppError::Explainer("unexpected answer from Ollama".into()))
 }
 
-/// Explain a file or folder. Only its path, size and (for folders) item names and sizes are sent.
-pub fn explain(path: &Path, total_size: Option<u64>, model: &str) -> AppResult<Explanation> {
-    if model.trim().is_empty() {
+/// Which model answers, and the API key for cloud providers.
+pub struct AiChoice<'a> {
+    pub provider: AiProvider,
+    pub model: &'a str,
+    pub api_key: Option<&'a str>,
+}
+
+/// `~/...` instead of `/Users/<name>/...`, so cloud providers do not learn the account name.
+pub fn shorten_home(path: &Path, home: &Path) -> String {
+    match path.strip_prefix(home) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+        Ok(rest) => format!("~/{}", rest.to_string_lossy()),
+        Err(_) => path.to_string_lossy().into_owned(),
+    }
+}
+
+/// Send one prompt to the chosen provider and return the raw answer.
+pub fn ask(choice: &AiChoice<'_>, prompt: &str) -> AppResult<String> {
+    if choice.model.trim().is_empty() {
         return Err(AppError::Explainer(
             "choose a model in Settings first".into(),
         ));
     }
+    if !choice.provider.is_cloud() {
+        return post_generate(choice.model, prompt);
+    }
+    let key = choice.api_key.ok_or_else(|| {
+        AppError::Explainer(format!(
+            "add your {} API key in Settings first",
+            choice.provider.label()
+        ))
+    })?;
+    let request = choice.provider.request(choice.model, key, prompt);
+    cloud::send(choice.provider, &request)
+}
+
+/// Explain a file or folder. Only its path, size and (for folders) item names and sizes are sent.
+pub fn explain(
+    path: &Path,
+    total_size: Option<u64>,
+    choice: &AiChoice<'_>,
+    home: &Path,
+) -> AppResult<Explanation> {
     let is_dir = path.is_dir();
     let children = if is_dir {
         describe_children(path)
     } else {
         Vec::new()
     };
-    let prompt = build_prompt(&path.to_string_lossy(), is_dir, total_size, &children);
-    let reply = post_generate(model, &prompt)?;
+    let shown = if choice.provider.is_cloud() {
+        shorten_home(path, home)
+    } else {
+        path.to_string_lossy().into_owned()
+    };
+    let prompt = build_prompt(&shown, is_dir, total_size, &children);
+    let reply = ask(choice, &prompt)?;
     let mut explanation = parse_reply(&reply);
-    explanation.model = model.to_owned();
+    explanation.model = choice.model.to_owned();
+    explanation.provider = choice.provider;
     Ok(explanation)
 }
 
@@ -304,6 +353,32 @@ mod tests {
     #[test]
     fn needs_a_model() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(explain(dir.path(), None, " ").is_err());
+        let ollama = AiChoice {
+            provider: AiProvider::Ollama,
+            model: " ",
+            api_key: None,
+        };
+        assert!(explain(dir.path(), None, &ollama, dir.path()).is_err());
+        let no_key = AiChoice {
+            provider: AiProvider::Gemini,
+            model: "gemini-flash-lite-latest",
+            api_key: None,
+        };
+        let err = explain(dir.path(), None, &no_key, dir.path()).unwrap_err();
+        assert!(err.to_string().contains("API key"));
+    }
+
+    #[test]
+    fn home_is_shortened_for_cloud_providers() {
+        let home = Path::new("/Users/me");
+        assert_eq!(
+            shorten_home(Path::new("/Users/me/Downloads/x.dmg"), home),
+            "~/Downloads/x.dmg"
+        );
+        assert_eq!(shorten_home(home, home), "~");
+        assert_eq!(
+            shorten_home(Path::new("/Library/Caches"), home),
+            "/Library/Caches"
+        );
     }
 }

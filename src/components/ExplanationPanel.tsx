@@ -1,4 +1,4 @@
-import type { ItemExplanation } from "../lib/ipc";
+import { CLOUD_AI, type ItemExplanation } from "../lib/ipc";
 import { SafetyDot } from "./SafetyDot";
 
 export type ExplainState =
@@ -15,7 +15,7 @@ const AI_ROWS = [
 ] as const;
 
 /**
- * What an item is and what deleting it means: DiskPilot's own knowledge first,
+ * What an item is and what deleting it means: TuezClean's own knowledge first,
  * then the local AI's explanation when Ask AI is on.
  */
 export function ExplanationPanel({ state }: { state: ExplainState }) {
@@ -65,14 +65,17 @@ export function ExplanationPanel({ state }: { state: ExplainState }) {
           </dl>
           <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted">
             {ai.level !== null && <SafetyDot level={ai.level} />}
-            Suggestion from {ai.model} on this Mac (only names and sizes were shared). DiskPilot’s
-            safety rules still decide what can be removed.
+            {ai.provider === "ollama"
+              ? `Suggestion from ${ai.model} on this Mac`
+              : `Suggestion from ${CLOUD_AI.find((c) => c.id === ai.provider)?.label ?? ai.provider} (${ai.model})`}{" "}
+            (only names and sizes were shared). TuezClean’s safety rules still decide what can be
+            removed.
           </p>
         </div>
       )}
       {aiNote !== null && <p className="text-muted">{aiNote}</p>}
       {protectedReason === null && rule === null && ai === null && aiNote === null && (
-        <p className="text-muted">DiskPilot has no specific information about this item.</p>
+        <p className="text-muted">TuezClean has no specific information about this item.</p>
       )}
     </div>
   );
