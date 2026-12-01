@@ -15,3 +15,21 @@ coverage/
 # Secrets — never commit
 .env
 .env.*
+
+# Signing keys and certificates — never commit
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+*.certSigningRequest
+
+# Release builds and local data
+*.dmg
+*.sqlite
+*.sqlite-*
+*.tmp
+
+# Editors
+.idea/
+*.swp
